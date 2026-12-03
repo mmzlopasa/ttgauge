@@ -23,7 +23,7 @@ jobs:
           . $IDF_PATH/export.sh
           export FW_VERSION="1.0.${GITHUB_RUN_NUMBER}"
           idf.py set-target esp32s3
-          idf.py build
+          idf.py build 2>&1 | tee build.log; test ${PIPESTATUS[0]} -eq 0 || { grep -E "error:|undefined reference" build.log | head -60; exit 1; }
           cp build/tt_vent_display.bin ../ttgauge-firmware.bin
           cp sdkconfig ../sdkconfig.generated
           echo "${FW_VERSION}" > ../firmware-version.txt
