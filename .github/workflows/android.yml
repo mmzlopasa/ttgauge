@@ -30,6 +30,7 @@ jobs:
           gradle --no-daemon :app:assembleRelease 2>&1 | tee build.log
           test ${PIPESTATUS[0]} -eq 0 || { grep -E "^e: |error:|FAILURE|What went wrong" -A3 build.log | head -80; exit 1; }
           cp app/build/outputs/apk/release/app-release.apk ../ttgauge.apk
+          echo "${GITHUB_RUN_NUMBER}" > ../app-version.txt
 
       - uses: actions/upload-artifact@v4
         with:
@@ -43,4 +44,6 @@ jobs:
           tag_name: latest
           name: TT Gauge (latest)
           make_latest: true
-          files: ttgauge.apk
+          files: |
+            ttgauge.apk
+            app-version.txt

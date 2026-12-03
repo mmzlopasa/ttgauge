@@ -82,6 +82,13 @@ import hr.scyde.ttgauge.LiveData
 import hr.scyde.ttgauge.MainViewModel
 import hr.scyde.ttgauge.PAGE_LABELS_HR
 import hr.scyde.ttgauge.WorkState
+import hr.scyde.ttgauge.ScreenDef
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import hr.scyde.ttgauge.ble.ConnState
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -115,6 +122,12 @@ fun GaugeApp(vm: MainViewModel) {
         val conn by vm.conn.collectAsState()
         val job by vm.job.collectAsState()
         var tab by remember { mutableIntStateOf(0) }
+        var editing by remember { mutableStateOf<Pair<Int, ScreenDef>?>(null) }
+
+        val ed = editing
+        if (ed != null) {
+            EditorScreen(vm, ed.first, ed.second) { editing = null }
+        } else {
 
         Scaffold(
             containerColor = Bg,
@@ -151,12 +164,13 @@ fun GaugeApp(vm: MainViewModel) {
                 } else {
                     when (tab) {
                         0 -> LiveTab(vm)
-                        1 -> PagesTab(vm)
+                        1 -> PagesTab(vm) { slot, def -> editing = slot to def }
                         2 -> BootTab(vm)
                         else -> SystemTab(vm)
                     }
                 }
             }
+        }
         }
         job?.let { JobDialog(it) { vm.dismissJob() } }
     }
@@ -325,13 +339,17 @@ private fun LiveTab(vm: MainViewModel) {
 /* ---------------- Ekrani ---------------- */
 
 @Composable
-private fun PagesTab(vm: MainViewModel) {
+private fun PagesTab(vm: MainViewModel, onEdit: (Int, ScreenDef) -> Unit) {
     val cfg by vm.config.collectAsState()
     val live by vm.live.collectAsState()
+    val customs by vm.customs.collectAsState()
+    val scope = rememberCoroutineScope()
     val c = cfg ?: GaugeConfig()
+    val allIds = (0..8).toList() + customs.keys.sorted().map { 16 + it }
+    fun nameOf(id: Int) = if (id < 16) PAGE_LABELS_HR.getOrElse(id) { "Ekran $id" } else (customs[id - 16] ?: "Vlastiti ekran")
 
-    var order by remember(cfg) { mutableStateOf(c.order) }
-    var hidden by remember(cfg) { mutableStateOf((0..8).filter { it !in c.order }) }
+    var order by remember(cfg, customs) { mutableStateOf(c.order.filter { it in allIds }) }
+    var hidden by remember(cfg, customs) { mutableStateOf(allIds.filter { it !in c.order }) }
     var day by remember(cfg) { mutableFloatStateOf(c.day.toFloat()) }
     var night by remember(cfg) { mutableFloatStateOf(c.night.toFloat()) }
     val dirty = order != c.order
@@ -355,7 +373,20 @@ private fun PagesTab(vm: MainViewModel) {
         }
         Spacer(Modifier.height(14.dp))
         Card {
-            SectionTitle("Redoslijed ekrana")
+            SectionTitle("Ekrani")
+            Button(
+                onClick = {
+                    val slot = vm.freeSlot()
+                    if (slot != null) onEdit(slot, ScreenDef())
+                },
+                enabled = vm.freeSlot() != null,
+                colors = ButtonDefaults.buttonColors(containerColor = Blue), modifier = Modifier.fillMaxWidth(),
+            ) {
+                Icon(Icons.Filled.Add, null)
+                Spacer(Modifier.width(6.dp))
+                Text("Novi ekran")
+            }
+            Spacer(Modifier.height(10.dp))
             Text("Strelicama mijenjas redoslijed, prekidacem skrivas ekran. Oko prikazuje ekran odmah.", color = Sub, fontSize = 12.sp)
             Spacer(Modifier.height(10.dp))
             val all = order + hidden
@@ -383,9 +414,15 @@ private fun PagesTab(vm: MainViewModel) {
                     )
                     Spacer(Modifier.width(10.dp))
                     Text(
-                        PAGE_LABELS_HR.getOrElse(id) { "Ekran $id" },
+                        nameOf(id),
                         color = if (visible) TextC else Sub, modifier = Modifier.weight(1f),
                     )
+                    if (id >= 16) {
+                        IconButton(onClick = {
+                            scope.launch { vm.loadScreen(id - 16)?.let { onEdit(id - 16, it) } }
+                        }) { Icon(Icons.Filled.Edit, "Uredi", tint = BlueLight) }
+                        IconButton(onClick = { vm.deleteScreen(id - 16) }) { Icon(Icons.Filled.Delete, "Obrisi", tint = Red) }
+                    }
                     IconButton(onClick = { vm.showPage(id) }, enabled = visible) {
                         Icon(Icons.Filled.Visibility, "Prikazi", tint = if (visible) BlueLight else Edge)
                     }
@@ -511,8 +548,45 @@ private fun SystemTab(vm: MainViewModel) {
             OutlinedButton(onClick = { vm.reboot() }, modifier = Modifier.fillMaxWidth()) { Text("Ponovno pokreni zaslon") }
         }
         Spacer(Modifier.height(14.dp))
+        val aiKey by vm.aiKey.collectAsState()
+        var keyText by remember(aiKey) { mutableStateOf(aiKey) }
+        Card {
+            SectionTitle("AI pomocnik")
+            Text(
+                "AI slaze ekrane prema tvom opisu. Treba mu Anthropic API kljuc (console.anthropic.com -> API Keys). Kljuc ostaje samo na ovom mobitelu.",
+                color = Sub, fontSize = 12.sp,
+            )
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(
+                value = keyText, onValueChange = { keyText = it }, singleLine = true,
+                label = { Text("API kljuc (sk-ant-...)") }, modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(8.dp))
+            Button(
+                onClick = { vm.setAiKey(keyText) }, enabled = keyText != aiKey,
+                colors = ButtonDefaults.buttonColors(containerColor = Blue), modifier = Modifier.fillMaxWidth(),
+            ) { Text(if (aiKey.isBlank()) "Spremi kljuc" else "Promijeni kljuc") }
+        }
+        Spacer(Modifier.height(14.dp))
+        val latestApp by vm.latestApp.collectAsState()
+        val myBuild = hr.scyde.ttgauge.BuildConfig.VERSION_CODE
+        Card {
+            SectionTitle("Aplikacija")
+            Text("Verzija ${hr.scyde.ttgauge.BuildConfig.VERSION_NAME}", color = TextC)
+            if ((latestApp ?: 0) > myBuild) {
+                Text("Dostupna je nova verzija 1.0.${latestApp}", color = BlueLight, fontSize = 13.sp)
+                Spacer(Modifier.height(8.dp))
+                Button(
+                    onClick = { vm.updateApp() },
+                    colors = ButtonDefaults.buttonColors(containerColor = Blue), modifier = Modifier.fillMaxWidth(),
+                ) { Text("Nadogradi aplikaciju") }
+            } else {
+                Text("Imas najnoviju verziju.", color = Sub, fontSize = 13.sp)
+            }
+        }
+        Spacer(Modifier.height(14.dp))
         Text(
-            "Aplikacija ${hr.scyde.ttgauge.BuildConfig.VERSION_NAME}",
+            "TT Gauge ${hr.scyde.ttgauge.BuildConfig.VERSION_NAME}",
             color = Edge, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally),
         )
     }

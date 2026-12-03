@@ -11,6 +11,9 @@ import hr.scyde.ttgauge.ble.ConnState
 import hr.scyde.ttgauge.ble.GaugeBle
 import hr.scyde.ttgauge.net.FirmwareRepo
 import hr.scyde.ttgauge.net.GaugeNet
+import hr.scyde.ttgauge.net.AiDesigner
+import hr.scyde.ttgauge.net.AppUpdate
+import org.json.JSONObject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -41,6 +44,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val latestFw = MutableStateFlow<FirmwareRepo.Release?>(null)
     val bootPreview = MutableStateFlow<Bitmap?>(null)
 
+    /** Vlastiti ekrani na zaslonu: utor -> naslov */
+    val customs = MutableStateFlow<Map<Int, String>>(emptyMap())
+    val latestApp = MutableStateFlow<Int?>(null)
+
+    private val prefs = app.getSharedPreferences("ttgauge", 0)
+    val aiKey = MutableStateFlow(prefs.getString("ai_key", "") ?: "")
+
     private var bootPng: ByteArray? = null
     private var keepConnected = false
     private var watcher: kotlinx.coroutines.Job? = null
@@ -60,6 +70,66 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         viewModelScope.launch { latestFw.value = FirmwareRepo.latest() }
+        viewModelScope.launch { latestApp.value = AppUpdate.latestBuild() }
+    }
+
+    /* ---------- Vlastiti ekrani ---------- */
+
+    fun freeSlot(): Int? = (0 until 8).firstOrNull { it !in customs.value.keys }
+
+    suspend fun loadScreen(slot: Int): ScreenDef? {
+        ble.writeString(GaugeBle.SCREEN, JSONObject().put("op", "sel").put("slot", slot).toString())
+        return ble.readString(GaugeBle.SCREEN)?.let { ScreenDef.parse(it) }
+    }
+
+    fun saveScreen(slot: Int, def: ScreenDef) = viewModelScope.launch {
+        val msg = JSONObject().put("op", "set").put("slot", slot).put("def", def.normalized().toJson()).toString()
+        if (msg.toByteArray().size > 510) {
+            job.value = WorkState("Ekran", "Opis ekrana je predug, skrati natpise", error = true)
+            return@launch
+        }
+        if (ble.writeString(GaugeBle.SCREEN, msg)) {
+            delay(400)
+            refresh()
+        } else {
+            job.value = WorkState("Ekran", "Zaslon nije primio ekran", error = true)
+        }
+    }
+
+    fun deleteScreen(slot: Int) = viewModelScope.launch {
+        ble.writeString(GaugeBle.SCREEN, JSONObject().put("op", "del").put("slot", slot).toString())
+        delay(300)
+        refresh()
+    }
+
+    fun setAiKey(k: String) {
+        aiKey.value = k.trim()
+        prefs.edit().putString("ai_key", k.trim()).apply()
+    }
+
+    /** AI slozi ekran po opisu; vraca null i prijavi gresku ako ne uspije. */
+    suspend fun aiDesign(request: String, current: ScreenDef?): ScreenDef? {
+        val key = aiKey.value
+        if (key.isBlank()) {
+            job.value = WorkState("AI", "Upisi AI kljuc u Sustav -> AI pomocnik", error = true)
+            return null
+        }
+        return try {
+            AiDesigner.design(key, request, current)
+        } catch (e: Exception) {
+            job.value = WorkState("AI", e.message ?: "Greska", error = true)
+            null
+        }
+    }
+
+    fun updateApp() = viewModelScope.launch {
+        try {
+            job.value = WorkState("Aplikacija", "Preuzimam novu verziju...", 0f)
+            AppUpdate.downloadAndInstall(getApplication()) { p -> job.value = WorkState("Aplikacija", "Preuzimam novu verziju...", p) }
+            job.value = null
+        } catch (e: Exception) {
+            job.value = WorkState("Aplikacija", e.message ?: "Greska", error = true)
+        }
     }
 
     fun stop() {
@@ -69,7 +139,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     suspend fun refresh() {
-        ble.readString(GaugeBle.INFO)?.let { GaugeInfo.parse(it) }?.let { info.value = it }
+        val infoTxt = ble.readString(GaugeBle.INFO)
+        infoTxt?.let { GaugeInfo.parse(it) }?.let { info.value = it }
+        infoTxt?.let { txt ->
+            runCatching {
+                val arr = JSONObject(txt).optJSONArray("custom")
+                val m = mutableMapOf<Int, String>()
+                if (arr != null) for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    m[o.getInt("s")] = o.optString("t")
+                }
+                customs.value = m
+            }
+        }
         ble.readString(GaugeBle.CONFIG)?.let { GaugeConfig.parse(it) }?.let { config.value = it }
     }
 
