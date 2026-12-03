@@ -257,3 +257,30 @@ void ui_bright_create(void)
 
     lv_timer_create(auto_cb, AUTO_MS, NULL);
 }
+
+/* ---------- Za aplikaciju na mobitelu ---------- */
+
+void bright_get(int *day, int *night, int *now)
+{
+    if (day) {
+        *day = s_day;
+    }
+    if (night) {
+        *night = s_night;
+    }
+    if (now) {
+        *now = s_applied;
+    }
+}
+
+void bright_set(int day, int night)
+{
+    if (day >= LVL_MIN && day <= LVL_MAX) {
+        s_day = (uint8_t)day;
+    }
+    if (night >= LVL_MIN && night <= LVL_MAX) {
+        s_night = (uint8_t)night;
+    }
+    settings_save();
+    apply(level_now(day_factor()));
+}

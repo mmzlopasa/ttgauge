@@ -11,3 +11,9 @@ void ui_bright_create(void);
 
 /* Prikazuje klizac (povlacenje prstom prema dolje). */
 void ui_bright_show(void);
+
+/* Trenutne postavke (dan, noc u %) i trenutna svjetlina; bilo koji pokazivac moze biti NULL. */
+void bright_get(int *day, int *night, int *now);
+
+/* Nove razine (5-100 %), spremi i odmah primijeni. Pod display lockom. */
+void bright_set(int day, int night);

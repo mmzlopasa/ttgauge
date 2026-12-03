@@ -2,36 +2,56 @@
 #include "bright.h"
 
 /* Prelazak izmedu ekrana povlacenjem lijevo/desno, s tockicama na dnu.
- * Povlacenje prema dolje otvara svjetlinu. */
+ * Povlacenje prema dolje otvara svjetlinu. Poredak i skrivanje ekrana
+ * postavlja aplikacija na mobitelu (ui_nav_set_order). */
 
-#define NAV_MAX_PAGES  12
+#define NAV_MAX_PAGES  UI_PAGE_COUNT
 #define NAV_ANIM_MS    200
 #define DOT_SIZE       8
 #define DOT_GAP        7
 #define DOT_ACTIVE_W   20
 #define DOT_Y          (-14)
 
-static lv_obj_t *s_pages[NAV_MAX_PAGES];
-static int s_count;
-static int s_current;
+static lv_obj_t *s_pages[NAV_MAX_PAGES];   /* po ID-u ekrana */
+static lv_obj_t *s_dotbox[NAV_MAX_PAGES];  /* spremnik tockica na svakom ekranu */
+static int s_count;                         /* ukupno ekrana */
+static uint8_t s_order[NAV_MAX_PAGES];      /* vidljivi ekrani redom (ID-evi) */
+static int s_order_n;
+static int s_current;                       /* pozicija u s_order */
 
-static void dots_create(lv_obj_t *scr, int active, int total)
+static void dots_build(int id, int pos)
 {
-    /* Aktivna stranica je izduzena plava crtica, ostale male tockice */
+    lv_obj_t *box = s_dotbox[id];
+    lv_obj_clean(box);
+    if (pos < 0) {
+        return; /* skriveni ekran nema tockice */
+    }
+    const int total = s_order_n;
     const int32_t width = (total - 1) * DOT_SIZE + DOT_ACTIVE_W + (total - 1) * DOT_GAP;
-    int32_t x = -width / 2;
+    lv_obj_set_size(box, width, DOT_SIZE);
+    int32_t x = 0;
     for (int i = 0; i < total; i++) {
-        const int32_t w = (i == active) ? DOT_ACTIVE_W : DOT_SIZE;
-        lv_obj_t *d = lv_obj_create(scr);
+        const int32_t w = (i == pos) ? DOT_ACTIVE_W : DOT_SIZE;
+        lv_obj_t *d = lv_obj_create(box);
         lv_obj_remove_style_all(d);
         lv_obj_set_size(d, w, DOT_SIZE - 2);
         lv_obj_set_style_radius(d, LV_RADIUS_CIRCLE, 0);
         lv_obj_set_style_bg_opa(d, LV_OPA_COVER, 0);
-        lv_obj_set_style_bg_color(d, lv_color_hex(i == active ? 0x2E7BFF : 0x3A4152), 0);
+        lv_obj_set_style_bg_color(d, lv_color_hex(i == pos ? 0x2E7BFF : 0x3A4152), 0);
         lv_obj_remove_flag(d, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
-        lv_obj_align(d, LV_ALIGN_BOTTOM_MID, x + w / 2, DOT_Y);
+        lv_obj_set_pos(d, x, 1);
         x += w + DOT_GAP;
     }
+}
+
+static int pos_of(int id)
+{
+    for (int i = 0; i < s_order_n; i++) {
+        if (s_order[i] == id) {
+            return i;
+        }
+    }
+    return -1;
 }
 
 /* ---------- Brzi prijelaz ----------
@@ -86,17 +106,17 @@ static void tr_exec(void *var, int32_t v)
 static void tr_done(lv_anim_t *a)
 {
     (void)a;
-    lv_screen_load(s_pages[s_target]);
+    lv_screen_load(s_pages[s_order[s_target]]);
     s_target = -1;
 }
 
 static void go_to(int idx, int dir)
 {
-    if (idx < 0 || idx >= s_count || idx == s_current || s_target >= 0) {
+    if (idx < 0 || idx >= s_order_n || idx == s_current || s_target >= 0) {
         return;
     }
-    lv_obj_t *from = s_pages[s_current];
-    lv_obj_t *to = s_pages[idx];
+    lv_obj_t *from = s_pages[s_order[s_current]];
+    lv_obj_t *to = s_pages[s_order[idx]];
     s_current = idx;
 
     if (!tr_prepare() ||
@@ -154,9 +174,77 @@ void ui_nav_init(lv_obj_t *const *pages, int count)
 {
     s_count = count > NAV_MAX_PAGES ? NAV_MAX_PAGES : count;
     s_current = 0;
+    s_order_n = s_count;
     for (int i = 0; i < s_count; i++) {
         s_pages[i] = pages[i];
-        dots_create(pages[i], i, s_count);
+        s_order[i] = (uint8_t)i;
+        s_dotbox[i] = lv_obj_create(pages[i]);
+        lv_obj_remove_style_all(s_dotbox[i]);
+        lv_obj_remove_flag(s_dotbox[i], LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_align(s_dotbox[i], LV_ALIGN_BOTTOM_MID, 0, DOT_Y + DOT_SIZE / 2 - 2);
         lv_obj_add_event_cb(pages[i], gesture_cb, LV_EVENT_GESTURE, NULL);
     }
+    for (int i = 0; i < s_count; i++) {
+        dots_build(i, i);
+    }
+}
+
+void ui_nav_set_order(const uint8_t *ids, int n)
+{
+    uint8_t tmp[NAV_MAX_PAGES];
+    bool used[NAV_MAX_PAGES] = {false};
+    int m = 0;
+    for (int i = 0; i < n && m < s_count; i++) {
+        if (ids[i] < s_count && !used[ids[i]]) {
+            used[ids[i]] = true;
+            tmp[m++] = ids[i];
+        }
+    }
+    if (m == 0) {
+        tmp[m++] = 0; /* bar jedan ekran mora ostati */
+    }
+    const int cur_id = s_order_n ? s_order[s_current] : 0;
+    for (int i = 0; i < m; i++) {
+        s_order[i] = tmp[i];
+    }
+    s_order_n = m;
+    for (int id = 0; id < s_count; id++) {
+        dots_build(id, pos_of(id));
+    }
+    const int p = pos_of(cur_id);
+    if (p >= 0) {
+        s_current = p;
+    } else {
+        s_current = 0;
+        if (s_target < 0 && lv_screen_active() != s_pages[s_order[0]] && lv_screen_active() == s_pages[cur_id]) {
+            lv_screen_load(s_pages[s_order[0]]);
+        }
+    }
+}
+
+int ui_nav_get_order(uint8_t *ids)
+{
+    for (int i = 0; i < s_order_n; i++) {
+        ids[i] = s_order[i];
+    }
+    return s_order_n;
+}
+
+void ui_nav_goto_id(int id)
+{
+    const int p = pos_of(id);
+    if (p < 0 || p == s_current) {
+        return;
+    }
+    go_to(p, p > s_current ? 1 : -1);
+}
+
+int ui_nav_current_id(void)
+{
+    return s_order_n ? s_order[s_current] : 0;
+}
+
+int ui_nav_first_id(void)
+{
+    return s_order_n ? s_order[0] : 0;
 }

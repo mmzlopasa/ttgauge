@@ -15,6 +15,12 @@
 #include "rtc_pcf85063.h"
 #include "ui.h"
 #include "disp.h"
+#include "settings.h"
+#include "vdata.h"
+#include "ble.h"
+#include "esp_spiffs.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 
 static const char *TAG = "main";
 
@@ -94,6 +100,29 @@ static void time_init(void)
              lt.tm_hour, lt.tm_min, lt.tm_sec);
 }
 
+/* Interna memorija za slike s mobitela (particija "storage", /data).
+ * Prvo brzo montiranje; ako jos nije formatirana, formatira se u pozadini
+ * (prvi put traje nekoliko sekundi) da ne usporava paljenje. */
+static esp_err_t data_mount(bool format)
+{
+    const esp_vfs_spiffs_conf_t conf = {
+        .base_path = "/data",
+        .partition_label = "storage",
+        .max_files = 4,
+        .format_if_mount_failed = format,
+    };
+    return esp_vfs_spiffs_register(&conf);
+}
+
+static void data_format_task(void *arg)
+{
+    (void)arg;
+    ESP_LOGI(TAG, "Pripremam internu memoriju za slike...");
+    esp_err_t err = data_mount(true);
+    ESP_LOGI(TAG, "Interna memorija: %s", esp_err_to_name(err));
+    vTaskDelete(NULL);
+}
+
 void app_main(void)
 {
     esp_err_t err = nvs_flash_init();
@@ -101,6 +130,11 @@ void app_main(void)
         nvs_flash_erase();
         nvs_flash_init();
     }
+
+    settings_load();
+    g_vdata.demo = g_settings.demo;
+
+    const bool data_ok = data_mount(false) == ESP_OK;
 
     if (sdcard_mount() == ESP_OK) {
         ESP_LOGI(TAG, "SD kartica montirana na /sdcard");
@@ -116,4 +150,9 @@ void app_main(void)
 
     time_init();
     ui_start();   /* sam zakljucava LVGL */
+
+    if (!data_ok) {
+        xTaskCreate(data_format_task, "data_fmt", 4096, NULL, 2, NULL);
+    }
+    ble_start();
 }

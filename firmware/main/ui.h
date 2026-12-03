@@ -6,7 +6,9 @@
 #define UI_BOOT_MS     2500
 #define UI_FADE_MS     500
 
-/* Ako postoji na SD kartici, ova slika ima prednost pred ugradenom (PNG 466x466). */
+/* Boot slika (PNG 466x466): prvo ona poslana s mobitela, pa sa SD kartice, pa ugradena. */
+#define UI_BOOT_DATA_VFS   "/data/boot.png"
+#define UI_BOOT_DATA_LVGL  "S:/data/boot.png"
 #define UI_BOOT_FILE_VFS   "/sdcard/boot.png"
 #define UI_BOOT_FILE_LVGL  "S:/sdcard/boot.png"
 
@@ -40,8 +42,34 @@ lv_obj_t *ui_fuel_create(void);
 /* Povuceno paljenje po cilindru (6 cilindara). */
 lv_obj_t *ui_cyl_create(void);
 
-/* Povezuje ekrane redom za povlacenje lijevo/desno; prvi je pocetni. */
+/* ID-evi ekrana (stalni, koristi ih i aplikacija na mobitelu) */
+typedef enum {
+    UI_PAGE_CLOCK = 0,
+    UI_PAGE_ENGINE,
+    UI_PAGE_TEMPS,
+    UI_PAGE_INTAKE,
+    UI_PAGE_DATA,
+    UI_PAGE_FUEL,
+    UI_PAGE_KNOCK,
+    UI_PAGE_PERF,
+    UI_PAGE_GFORCE,
+    UI_PAGE_COUNT
+} ui_page_id_t;
+
+/* Povezuje ekrane (indeks = ID); u pocetku su svi vidljivi redom. */
 void ui_nav_init(lv_obj_t *const *pages, int count);
+
+/* Vidljivi ekrani redom (ostali su skriveni). Pod display lockom. */
+void ui_nav_set_order(const uint8_t *ids, int n);
+int ui_nav_get_order(uint8_t *ids);
+
+/* Skok na ekran po ID-u (s animacijom). Pod display lockom. */
+void ui_nav_goto_id(int id);
+int ui_nav_current_id(void);
+int ui_nav_first_id(void);
+
+/* Brisanje najboljih vremena 0-100 / 100-200. Pod display lockom. */
+void ui_perf_reset_best(void);
 
 /* Sljedeci (+1) ili prethodni (-1) ekran, npr. za okretni gumb. */
 void ui_nav_step(int delta);

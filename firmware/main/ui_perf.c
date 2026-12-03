@@ -186,6 +186,18 @@ static void perf_update(lv_timer_t *t)
     }
 }
 
+void ui_perf_reset_best(void)
+{
+    s_a.best_ms = 0;
+    s_b.best_ms = 0;
+    s_a.new_best = s_b.new_best = false;
+    best_save(NVS_KEY_A, 0);
+    best_save(NVS_KEY_B, 0);
+    s_time_red = -1;
+    s_status_last = (status_t)-1;
+    view_refresh();
+}
+
 static void tap_cb(lv_event_t *e)
 {
     (void)e;

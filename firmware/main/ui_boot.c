@@ -1,6 +1,7 @@
 #include "ui.h"
 #include "vdata.h"
 #include "bright.h"
+#include "settings.h"
 
 #include <sys/stat.h>
 #include "esp_log.h"
@@ -39,7 +40,10 @@ void ui_start(void)
     lv_obj_set_style_bg_opa(boot, LV_OPA_COVER, 0);
     lv_obj_t *img = lv_image_create(boot);
     struct stat st;
-    if (stat(UI_BOOT_FILE_VFS, &st) == 0) {
+    if (stat(UI_BOOT_DATA_VFS, &st) == 0) {
+        ESP_LOGI(TAG, "Boot slika s mobitela: %ld B", (long)st.st_size);
+        lv_image_set_src(img, UI_BOOT_DATA_LVGL);
+    } else if (stat(UI_BOOT_FILE_VFS, &st) == 0) {
         ESP_LOGI(TAG, "Boot slika: %s (%ld B)", UI_BOOT_FILE_VFS, (long)st.st_size);
         lv_image_set_src(img, UI_BOOT_FILE_LVGL);
     } else {
@@ -68,11 +72,12 @@ void ui_start(void)
     /* 3) Navigacija, svjetlina, demo i prijelaz na sat */
     bsp_display_lock(-1);
     ui_nav_init(pages, N);
+    ui_nav_set_order(g_settings.order, g_settings.order_n);
     ui_bright_create();
     lv_timer_create(demo_tick, 33, NULL);
     const uint32_t spent = lv_tick_elaps(t0);
     const uint32_t wait = spent < UI_BOOT_MS ? UI_BOOT_MS - spent : 0;
     ESP_LOGI(TAG, "Ekrani izgradjeni za %u ms", (unsigned)spent);
-    lv_screen_load_anim(pages[0], LV_SCREEN_LOAD_ANIM_FADE_IN, UI_FADE_MS, wait, true);
+    lv_screen_load_anim(pages[ui_nav_first_id()], LV_SCREEN_LOAD_ANIM_FADE_IN, UI_FADE_MS, wait, true);
     bsp_display_unlock();
 }

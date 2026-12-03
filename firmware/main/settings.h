@@ -1,0 +1,20 @@
+#pragma once
+
+#include <stdbool.h>
+#include <stdint.h>
+#include "ui.h"
+
+/* Postavke koje mijenja aplikacija na mobitelu (spremaju se u NVS). */
+typedef struct {
+    uint8_t order[UI_PAGE_COUNT];   /* vidljivi ekrani redom */
+    uint8_t order_n;
+    bool demo;                      /* demo voznja dok nema podataka iz auta */
+} settings_t;
+
+extern settings_t g_settings;
+
+void settings_load(void);
+void settings_save(void);
+
+/* Kratki nazivi ekrana po ID-u (za aplikaciju). */
+extern const char *const g_page_names[UI_PAGE_COUNT];

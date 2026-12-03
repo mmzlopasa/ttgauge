@@ -1,0 +1,449 @@
+#include "ble.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+#include "esp_log.h"
+#include "esp_app_desc.h"
+#include "esp_system.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+
+#include "nimble/nimble_port.h"
+#include "nimble/nimble_port_freertos.h"
+#include "host/ble_hs.h"
+#include "host/util/util.h"
+#include "services/gap/ble_svc_gap.h"
+#include "services/gatt/ble_svc_gatt.h"
+#include "cJSON.h"
+
+#include "bsp/esp-bsp.h"
+#include "bright.h"
+#include "settings.h"
+#include "ui.h"
+#include "vdata.h"
+#include "wifi_srv.h"
+
+static const char *TAG = "ble";
+
+#define DEV_NAME "TT Gauge"
+#define LIVE_PERIOD_MS 100
+
+/* 7a1fXXXX-5c3e-4b8a-9d2f-1e6b3c8a9000 (bajtovi obrnutim redom) */
+#define TT_UUID(x) BLE_UUID128_INIT(0x00, 0x90, 0x8a, 0x3c, 0x6b, 0x1e, 0x2f, 0x9d, \
+                                    0x8a, 0x4b, 0x3e, 0x5c, ((x) & 0xff), (((x) >> 8) & 0xff), 0x1f, 0x7a)
+
+static const ble_uuid128_t s_svc_uuid = TT_UUID(0x0001);
+static const ble_uuid128_t s_live_uuid = TT_UUID(0x0002);
+static const ble_uuid128_t s_cfg_uuid = TT_UUID(0x0003);
+static const ble_uuid128_t s_cmd_uuid = TT_UUID(0x0004);
+static const ble_uuid128_t s_info_uuid = TT_UUID(0x0005);
+
+enum { CHR_LIVE = 1, CHR_CFG, CHR_CMD, CHR_INFO };
+
+enum { CMD_NONE = 0, CMD_WIFI_ON, CMD_WIFI_OFF, CMD_PAGE, CMD_BEST_RESET, CMD_REBOOT };
+
+static uint8_t s_own_addr_type;
+static uint16_t s_conn = BLE_HS_CONN_HANDLE_NONE;
+static uint16_t s_live_handle;
+static volatile bool s_live_sub;
+static volatile int s_cmd;
+static volatile int s_cmd_arg;
+
+static void advertise(void);
+
+/* ---------- Paketi ---------- */
+
+static void put16(uint8_t *p, int v)
+{
+    p[0] = (uint8_t)(v & 0xff);
+    p[1] = (uint8_t)((v >> 8) & 0xff);
+}
+
+static int clamp_i(float v, int lo, int hi)
+{
+    int i = (int)(v >= 0 ? v + 0.5f : v - 0.5f);
+    return i < lo ? lo : (i > hi ? hi : i);
+}
+
+/* LIVE paket, 26 bajtova, little endian (vidi docs/PROTOCOL.md) */
+static int live_build(uint8_t *b)
+{
+    const vdata_t *v = &g_vdata;
+    int now = 0;
+    bright_get(NULL, NULL, &now);
+    put16(b + 0, clamp_i(v->rpm, 0, 65535));
+    put16(b + 2, clamp_i(v->speed_kmh * 10, 0, 65535));
+    b[4] = (uint8_t)(int8_t)v->gear;
+    b[5] = (uint8_t)ui_nav_current_id();
+    put16(b + 6, clamp_i(v->coolant_c * 10, -32768, 32767));
+    put16(b + 8, clamp_i(v->oil_c * 10, -32768, 32767));
+    put16(b + 10, clamp_i(v->intake_c * 10, -32768, 32767));
+    put16(b + 12, clamp_i(v->map_kpa * 10, 0, 65535));
+    b[14] = (uint8_t)clamp_i(v->load_pct, 0, 255);
+    b[15] = (uint8_t)clamp_i(v->throttle_pct, 0, 255);
+    put16(b + 16, clamp_i(v->lambda * 1000, 0, 65535));
+    put16(b + 18, clamp_i(v->battery_v * 1000, 0, 65535));
+    put16(b + 20, clamp_i(v->ign_deg * 10, -32768, 32767));
+    put16(b + 22, clamp_i(v->torque_nm, -32768, 32767));
+    b[24] = (uint8_t)((v->demo ? 1 : 0) | (wifi_srv_is_on() ? 2 : 0));
+    b[25] = (uint8_t)now;
+    return 26;
+}
+
+static char *config_json(void)
+{
+    int day = 0, night = 0;
+    bright_get(&day, &night, NULL);
+    cJSON *o = cJSON_CreateObject();
+    cJSON_AddNumberToObject(o, "day", day);
+    cJSON_AddNumberToObject(o, "night", night);
+    cJSON_AddBoolToObject(o, "demo", g_settings.demo);
+    cJSON *arr = cJSON_AddArrayToObject(o, "order");
+    for (int i = 0; i < g_settings.order_n; i++) {
+        cJSON_AddItemToArray(arr, cJSON_CreateNumber(g_settings.order[i]));
+    }
+    char *s = cJSON_PrintUnformatted(o);
+    cJSON_Delete(o);
+    return s;
+}
+
+static char *info_json(void)
+{
+    const esp_app_desc_t *d = esp_app_get_description();
+    cJSON *o = cJSON_CreateObject();
+    cJSON_AddStringToObject(o, "fw", d->version);
+    cJSON_AddStringToObject(o, "name", DEV_NAME);
+    cJSON *pages = cJSON_AddArrayToObject(o, "pages");
+    for (int i = 0; i < UI_PAGE_COUNT; i++) {
+        cJSON_AddItemToArray(pages, cJSON_CreateString(g_page_names[i]));
+    }
+    cJSON *w = cJSON_AddObjectToObject(o, "wifi");
+    cJSON_AddBoolToObject(w, "on", wifi_srv_is_on());
+    cJSON_AddStringToObject(w, "ssid", wifi_srv_ssid());
+    cJSON_AddStringToObject(w, "pass", wifi_srv_pass());
+    cJSON_AddStringToObject(w, "ip", WIFI_AP_IP);
+    cJSON_AddBoolToObject(o, "boot_custom", access("/data/boot.png", F_OK) == 0);
+    char *s = cJSON_PrintUnformatted(o);
+    cJSON_Delete(o);
+    return s;
+}
+
+static void config_apply(const char *json)
+{
+    cJSON *o = cJSON_Parse(json);
+    if (!o) {
+        ESP_LOGW(TAG, "CONFIG: neispravan JSON");
+        return;
+    }
+    const cJSON *day = cJSON_GetObjectItem(o, "day");
+    const cJSON *night = cJSON_GetObjectItem(o, "night");
+    const cJSON *demo = cJSON_GetObjectItem(o, "demo");
+    const cJSON *order = cJSON_GetObjectItem(o, "order");
+
+    bool save = false;
+    if (cJSON_IsBool(demo)) {
+        g_settings.demo = cJSON_IsTrue(demo);
+        g_vdata.demo = g_settings.demo;
+        save = true;
+    }
+    uint8_t ids[UI_PAGE_COUNT];
+    int n = 0;
+    if (cJSON_IsArray(order)) {
+        const cJSON *it;
+        cJSON_ArrayForEach(it, order) {
+            if (cJSON_IsNumber(it) && it->valueint >= 0 && it->valueint < UI_PAGE_COUNT && n < UI_PAGE_COUNT) {
+                ids[n++] = (uint8_t)it->valueint;
+            }
+        }
+    }
+
+    bsp_display_lock(-1);
+    if (cJSON_IsNumber(day) || cJSON_IsNumber(night)) {
+        int d0 = 0, n0 = 0;
+        bright_get(&d0, &n0, NULL);
+        bright_set(cJSON_IsNumber(day) ? day->valueint : d0, cJSON_IsNumber(night) ? night->valueint : n0);
+    }
+    if (n > 0) {
+        ui_nav_set_order(ids, n);
+        g_settings.order_n = (uint8_t)ui_nav_get_order(g_settings.order);
+        save = true;
+    }
+    bsp_display_unlock();
+
+    if (save) {
+        settings_save();
+    }
+    cJSON_Delete(o);
+}
+
+static void cmd_parse(const char *s)
+{
+    if (strcmp(s, "wifi:on") == 0) {
+        s_cmd = CMD_WIFI_ON;
+    } else if (strcmp(s, "wifi:off") == 0) {
+        s_cmd = CMD_WIFI_OFF;
+    } else if (strncmp(s, "page:", 5) == 0) {
+        s_cmd_arg = atoi(s + 5);
+        s_cmd = CMD_PAGE;
+    } else if (strcmp(s, "best:reset") == 0) {
+        s_cmd = CMD_BEST_RESET;
+    } else if (strcmp(s, "reboot") == 0) {
+        s_cmd = CMD_REBOOT;
+    } else {
+        ESP_LOGW(TAG, "Nepoznata naredba: %s", s);
+    }
+}
+
+/* ---------- GATT ---------- */
+
+static int append_str(struct os_mbuf *om, char *s)
+{
+    if (!s) {
+        return BLE_ATT_ERR_INSUFFICIENT_RES;
+    }
+    int rc = os_mbuf_append(om, s, strlen(s));
+    cJSON_free(s);
+    return rc == 0 ? 0 : BLE_ATT_ERR_INSUFFICIENT_RES;
+}
+
+static int chr_access(uint16_t conn_handle, uint16_t attr_handle, struct ble_gatt_access_ctxt *ctxt, void *arg)
+{
+    (void)conn_handle;
+    (void)attr_handle;
+    const int which = (int)(intptr_t)arg;
+
+    if (ctxt->op == BLE_GATT_ACCESS_OP_READ_CHR) {
+        switch (which) {
+        case CHR_LIVE: {
+            uint8_t b[32];
+            const int n = live_build(b);
+            return os_mbuf_append(ctxt->om, b, n) == 0 ? 0 : BLE_ATT_ERR_INSUFFICIENT_RES;
+        }
+        case CHR_CFG:
+            return append_str(ctxt->om, config_json());
+        case CHR_INFO:
+            return append_str(ctxt->om, info_json());
+        default:
+            return BLE_ATT_ERR_READ_NOT_PERMITTED;
+        }
+    }
+
+    if (ctxt->op == BLE_GATT_ACCESS_OP_WRITE_CHR) {
+        char buf[512];
+        uint16_t len = 0;
+        if (ble_hs_mbuf_to_flat(ctxt->om, buf, sizeof(buf) - 1, &len) != 0) {
+            return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
+        }
+        buf[len] = 0;
+        if (which == CHR_CFG) {
+            config_apply(buf);
+            return 0;
+        }
+        if (which == CHR_CMD) {
+            cmd_parse(buf);
+            return 0;
+        }
+        return BLE_ATT_ERR_WRITE_NOT_PERMITTED;
+    }
+    return BLE_ATT_ERR_UNLIKELY;
+}
+
+static const struct ble_gatt_svc_def s_svcs[] = {
+    {
+        .type = BLE_GATT_SVC_TYPE_PRIMARY,
+        .uuid = &s_svc_uuid.u,
+        .characteristics = (struct ble_gatt_chr_def[]) {
+            {
+                .uuid = &s_live_uuid.u,
+                .access_cb = chr_access,
+                .arg = (void *)CHR_LIVE,
+                .flags = BLE_GATT_CHR_F_READ | BLE_GATT_CHR_F_NOTIFY,
+                .val_handle = &s_live_handle,
+            },
+            {
+                .uuid = &s_cfg_uuid.u,
+                .access_cb = chr_access,
+                .arg = (void *)CHR_CFG,
+                .flags = BLE_GATT_CHR_F_READ | BLE_GATT_CHR_F_WRITE,
+            },
+            {
+                .uuid = &s_cmd_uuid.u,
+                .access_cb = chr_access,
+                .arg = (void *)CHR_CMD,
+                .flags = BLE_GATT_CHR_F_WRITE | BLE_GATT_CHR_F_WRITE_NO_RSP,
+            },
+            {
+                .uuid = &s_info_uuid.u,
+                .access_cb = chr_access,
+                .arg = (void *)CHR_INFO,
+                .flags = BLE_GATT_CHR_F_READ,
+            },
+            {0},
+        },
+    },
+    {0},
+};
+
+/* ---------- GAP ---------- */
+
+static int gap_event(struct ble_gap_event *event, void *arg)
+{
+    (void)arg;
+    switch (event->type) {
+    case BLE_GAP_EVENT_CONNECT:
+        if (event->connect.status == 0) {
+            s_conn = event->connect.conn_handle;
+            ESP_LOGI(TAG, "Mobitel spojen");
+        } else {
+            advertise();
+        }
+        break;
+    case BLE_GAP_EVENT_DISCONNECT:
+        ESP_LOGI(TAG, "Mobitel odspojen");
+        s_conn = BLE_HS_CONN_HANDLE_NONE;
+        s_live_sub = false;
+        advertise();
+        break;
+    case BLE_GAP_EVENT_SUBSCRIBE:
+        if (event->subscribe.attr_handle == s_live_handle) {
+            s_live_sub = event->subscribe.cur_notify;
+        }
+        break;
+    case BLE_GAP_EVENT_MTU:
+        ESP_LOGI(TAG, "MTU %d", event->mtu.value);
+        break;
+    case BLE_GAP_EVENT_ADV_COMPLETE:
+        advertise();
+        break;
+    default:
+        break;
+    }
+    return 0;
+}
+
+static void advertise(void)
+{
+    struct ble_hs_adv_fields f;
+    memset(&f, 0, sizeof(f));
+    f.flags = BLE_HS_ADV_F_DISC_GEN | BLE_HS_ADV_F_BREDR_UNSUP;
+    f.uuids128 = &s_svc_uuid;
+    f.num_uuids128 = 1;
+    f.uuids128_is_complete = 1;
+    int rc = ble_gap_adv_set_fields(&f);
+    if (rc != 0) {
+        ESP_LOGE(TAG, "adv fields %d", rc);
+        return;
+    }
+
+    struct ble_hs_adv_fields r;
+    memset(&r, 0, sizeof(r));
+    r.name = (uint8_t *)DEV_NAME;
+    r.name_len = strlen(DEV_NAME);
+    r.name_is_complete = 1;
+    ble_gap_adv_rsp_set_fields(&r);
+
+    struct ble_gap_adv_params p;
+    memset(&p, 0, sizeof(p));
+    p.conn_mode = BLE_GAP_CONN_MODE_UND;
+    p.disc_mode = BLE_GAP_DISC_MODE_GEN;
+    rc = ble_gap_adv_start(s_own_addr_type, NULL, BLE_HS_FOREVER, &p, gap_event, NULL);
+    if (rc != 0 && rc != BLE_HS_EALREADY) {
+        ESP_LOGE(TAG, "adv start %d", rc);
+    }
+}
+
+static void on_sync(void)
+{
+    ble_hs_util_ensure_addr(0);
+    ble_hs_id_infer_auto(0, &s_own_addr_type);
+    advertise();
+    ESP_LOGI(TAG, "Bluetooth spreman: \"%s\"", DEV_NAME);
+}
+
+static void on_reset(int reason)
+{
+    ESP_LOGW(TAG, "BLE reset %d", reason);
+}
+
+static void host_task(void *param)
+{
+    (void)param;
+    nimble_port_run();
+    nimble_port_freertos_deinit();
+}
+
+/* Salje LIVE podatke i izvrsava naredbe izvan BLE niti */
+static void worker_task(void *param)
+{
+    (void)param;
+    for (;;) {
+        vTaskDelay(pdMS_TO_TICKS(LIVE_PERIOD_MS));
+
+        const int cmd = s_cmd;
+        if (cmd != CMD_NONE) {
+            s_cmd = CMD_NONE;
+            switch (cmd) {
+            case CMD_WIFI_ON:
+                wifi_srv_start();
+                break;
+            case CMD_WIFI_OFF:
+                wifi_srv_stop();
+                break;
+            case CMD_PAGE:
+                bsp_display_lock(-1);
+                ui_nav_goto_id(s_cmd_arg);
+                bsp_display_unlock();
+                break;
+            case CMD_BEST_RESET:
+                bsp_display_lock(-1);
+                ui_perf_reset_best();
+                bsp_display_unlock();
+                break;
+            case CMD_REBOOT:
+                vTaskDelay(pdMS_TO_TICKS(300));
+                esp_restart();
+                break;
+            default:
+                break;
+            }
+        }
+
+        if (s_conn != BLE_HS_CONN_HANDLE_NONE && s_live_sub) {
+            uint8_t b[32];
+            const int n = live_build(b);
+            struct os_mbuf *om = ble_hs_mbuf_from_flat(b, n);
+            if (om) {
+                ble_gatts_notify_custom(s_conn, s_live_handle, om);
+            }
+        }
+    }
+}
+
+void ble_start(void)
+{
+    esp_err_t err = nimble_port_init();
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "nimble_port_init: %s", esp_err_to_name(err));
+        return;
+    }
+    ble_hs_cfg.sync_cb = on_sync;
+    ble_hs_cfg.reset_cb = on_reset;
+
+    ble_svc_gap_init();
+    ble_svc_gatt_init();
+    int rc = ble_gatts_count_cfg(s_svcs);
+    if (rc == 0) {
+        rc = ble_gatts_add_svcs(s_svcs);
+    }
+    if (rc != 0) {
+        ESP_LOGE(TAG, "GATT %d", rc);
+        return;
+    }
+    ble_svc_gap_device_name_set(DEV_NAME);
+
+    nimble_port_freertos_init(host_task);
+    xTaskCreate(worker_task, "ble_work", 6144, NULL, 3, NULL);
+}
