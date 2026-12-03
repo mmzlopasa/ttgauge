@@ -2,6 +2,7 @@
 #include "vdata.h"
 #include "bright.h"
 #include "settings.h"
+#include "ui_custom.h"
 
 #include <sys/stat.h>
 #include "esp_log.h"
@@ -74,6 +75,7 @@ void ui_start(void)
     /* 3) Navigacija, svjetlina, demo i prijelaz na sat */
     bsp_display_lock(-1);
     ui_nav_init(pages, N);
+    ui_custom_load_all();
     ui_nav_set_order(g_settings.order, g_settings.order_n);
     ui_bright_create();
     lv_timer_create(demo_tick, 33, NULL);

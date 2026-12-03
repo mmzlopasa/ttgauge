@@ -49,3 +49,27 @@ Nakon `wifi:on` ploča otvara mrežu iz INFO (`ssid`/`pass`), adresa `192.168.4.
 | `POST /boot` | PNG 466×466 (do 1,5 MB), sprema se kao boot slika |
 | `DELETE /boot` | vraća ugrađeni logo |
 | `POST /ota` | firmware `.bin`; nakon uspjeha ploča se ponovno pokreće |
+
+## Vlastiti ekrani (karakteristika SCREEN `7a1f0006-…`, read/write)
+
+Pisanje (JSON, najviše 512 B):
+
+- `{"op":"set","slot":0,"def":{…}}` — napravi ili zamijeni ekran u utoru 0–7 (ID ekrana = 16 + utor)
+- `{"op":"del","slot":0}` — obriši ekran
+- `{"op":"sel","slot":0}` — odaberi utor za čitanje
+
+Čitanje vraća opis odabranog utora ili `{}`. INFO sadrži `"custom":[{"s":0,"t":"Naslov"}]`.
+
+Opis ekrana:
+
+```json
+{"t":"BOOST","ic":16,"tp":"gauge","w":[
+  {"s":"map","l":"KPA","mn":20,"mx":105,"wr":100,"d":0},
+  {"s":"load","l":"LOAD","mn":0,"mx":100,"wr":0,"d":0},
+  {"s":"thr","l":"THROTTLE","mn":0,"mx":100,"wr":0,"d":0}]}
+```
+
+- `tp` (predložak): `gauge` (luk + velika vrijednost + 2 podatka), `number` (velika vrijednost + 2), `quad` (4 podatka), `bars` (3 trake)
+- `s` (izvor): rpm, speed, gear, water, oil, intake, map, vac, load, thr, pedal, ign, maf, batt, lambda, afr, stft, ltft, torque, power
+- `l` natpis, `mn`/`mx` raspon, `wr` granica upozorenja (crveno; 0 = bez), `d` decimale
+- `ic` ikona 0–18: car, temp, oil, water, bolt, speed, flag, trophy, air, battery, fire, chart, timer, target, fuel, eq, press, tune, waves

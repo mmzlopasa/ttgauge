@@ -5,7 +5,7 @@
  * Povlacenje prema dolje otvara svjetlinu. Poredak i skrivanje ekrana
  * postavlja aplikacija na mobitelu (ui_nav_set_order). */
 
-#define NAV_MAX_PAGES  UI_PAGE_COUNT
+#define NAV_MAX_PAGES  UI_ID_MAX
 #define NAV_ANIM_MS    200
 #define DOT_SIZE       8
 #define DOT_GAP        7
@@ -14,7 +14,6 @@
 
 static lv_obj_t *s_pages[NAV_MAX_PAGES];   /* po ID-u ekrana */
 static lv_obj_t *s_dotbox[NAV_MAX_PAGES];  /* spremnik tockica na svakom ekranu */
-static int s_count;                         /* ukupno ekrana */
 static uint8_t s_order[NAV_MAX_PAGES];      /* vidljivi ekrani redom (ID-evi) */
 static int s_order_n;
 static int s_current;                       /* pozicija u s_order */
@@ -22,6 +21,9 @@ static int s_current;                       /* pozicija u s_order */
 static void dots_build(int id, int pos)
 {
     lv_obj_t *box = s_dotbox[id];
+    if (!box) {
+        return;
+    }
     lv_obj_clean(box);
     if (pos < 0) {
         return; /* skriveni ekran nema tockice */
@@ -170,22 +172,82 @@ static void gesture_cb(lv_event_t *e)
     }
 }
 
+static void page_attach(int id, lv_obj_t *scr)
+{
+    s_pages[id] = scr;
+    s_dotbox[id] = lv_obj_create(scr);
+    lv_obj_remove_style_all(s_dotbox[id]);
+    lv_obj_remove_flag(s_dotbox[id], LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_align(s_dotbox[id], LV_ALIGN_BOTTOM_MID, 0, DOT_Y + DOT_SIZE / 2 - 2);
+    lv_obj_add_event_cb(scr, gesture_cb, LV_EVENT_GESTURE, NULL);
+}
+
+static void dots_all(void)
+{
+    for (int id = 0; id < NAV_MAX_PAGES; id++) {
+        dots_build(id, pos_of(id));
+    }
+}
+
 void ui_nav_init(lv_obj_t *const *pages, int count)
 {
-    s_count = count > NAV_MAX_PAGES ? NAV_MAX_PAGES : count;
-    s_current = 0;
-    s_order_n = s_count;
-    for (int i = 0; i < s_count; i++) {
-        s_pages[i] = pages[i];
-        s_order[i] = (uint8_t)i;
-        s_dotbox[i] = lv_obj_create(pages[i]);
-        lv_obj_remove_style_all(s_dotbox[i]);
-        lv_obj_remove_flag(s_dotbox[i], LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
-        lv_obj_align(s_dotbox[i], LV_ALIGN_BOTTOM_MID, 0, DOT_Y + DOT_SIZE / 2 - 2);
-        lv_obj_add_event_cb(pages[i], gesture_cb, LV_EVENT_GESTURE, NULL);
+    if (count > UI_PAGE_COUNT) {
+        count = UI_PAGE_COUNT;
     }
-    for (int i = 0; i < s_count; i++) {
-        dots_build(i, i);
+    s_current = 0;
+    s_order_n = count;
+    for (int i = 0; i < count; i++) {
+        s_order[i] = (uint8_t)i;
+        page_attach(i, pages[i]);
+    }
+    dots_all();
+}
+
+void ui_nav_register(int id, lv_obj_t *scr, bool show)
+{
+    if (id < 0 || id >= NAV_MAX_PAGES || !scr || s_pages[id]) {
+        return;
+    }
+    page_attach(id, scr);
+    if (show && s_order_n < NAV_MAX_PAGES) {
+        s_order[s_order_n++] = (uint8_t)id;
+    }
+    dots_all();
+}
+
+lv_obj_t *ui_nav_page(int id)
+{
+    return (id >= 0 && id < NAV_MAX_PAGES) ? s_pages[id] : NULL;
+}
+
+void ui_nav_unregister(int id)
+{
+    if (id < 0 || id >= NAV_MAX_PAGES || !s_pages[id]) {
+        return;
+    }
+    /* makni iz redoslijeda; ako je prikazan, prebaci na prvi drugi ekran */
+    uint8_t ids[NAV_MAX_PAGES];
+    int n = 0;
+    for (int i = 0; i < s_order_n; i++) {
+        if (s_order[i] != id) {
+            ids[n++] = s_order[i];
+        }
+    }
+    if (n == 0) {
+        ids[n++] = 0;
+    }
+    if (s_target >= 0 && s_tr_scr) {
+        lv_anim_delete(s_tr_scr, NULL);
+        s_target = -1;
+    }
+    if (lv_screen_active() == s_pages[id] || lv_screen_active() == s_tr_scr) {
+        lv_screen_load(s_pages[ids[0]]);
+    }
+    s_pages[id] = NULL;
+    s_dotbox[id] = NULL;
+    ui_nav_set_order(ids, n);
+    if (lv_screen_active() == s_pages[ids[0]]) {
+        s_current = 0;
     }
 }
 
@@ -194,8 +256,8 @@ void ui_nav_set_order(const uint8_t *ids, int n)
     uint8_t tmp[NAV_MAX_PAGES];
     bool used[NAV_MAX_PAGES] = {false};
     int m = 0;
-    for (int i = 0; i < n && m < s_count; i++) {
-        if (ids[i] < s_count && !used[ids[i]]) {
+    for (int i = 0; i < n && m < NAV_MAX_PAGES; i++) {
+        if (ids[i] < NAV_MAX_PAGES && s_pages[ids[i]] && !used[ids[i]]) {
             used[ids[i]] = true;
             tmp[m++] = ids[i];
         }
@@ -208,15 +270,13 @@ void ui_nav_set_order(const uint8_t *ids, int n)
         s_order[i] = tmp[i];
     }
     s_order_n = m;
-    for (int id = 0; id < s_count; id++) {
-        dots_build(id, pos_of(id));
-    }
+    dots_all();
     const int p = pos_of(cur_id);
     if (p >= 0) {
         s_current = p;
     } else {
         s_current = 0;
-        if (s_target < 0 && lv_screen_active() != s_pages[s_order[0]] && lv_screen_active() == s_pages[cur_id]) {
+        if (s_target < 0 && cur_id < NAV_MAX_PAGES && s_pages[cur_id] && lv_screen_active() == s_pages[cur_id]) {
             lv_screen_load(s_pages[s_order[0]]);
         }
     }
@@ -247,4 +307,14 @@ int ui_nav_current_id(void)
 int ui_nav_first_id(void)
 {
     return s_order_n ? s_order[0] : 0;
+}
+
+void ui_nav_jump_id(int id)
+{
+    const int p = pos_of(id);
+    if (p < 0 || s_target >= 0) {
+        return;
+    }
+    s_current = p;
+    lv_screen_load(s_pages[id]);
 }

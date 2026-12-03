@@ -6,7 +6,7 @@
 
 /* Postavke koje mijenja aplikacija na mobitelu (spremaju se u NVS). */
 typedef struct {
-    uint8_t order[UI_PAGE_COUNT];   /* vidljivi ekrani redom */
+    uint8_t order[UI_ID_MAX];       /* vidljivi ekrani redom (ID-evi) */
     uint8_t order_n;
     bool demo;                      /* demo voznja dok nema podataka iz auta */
 } settings_t;

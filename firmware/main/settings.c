@@ -29,12 +29,12 @@ void settings_load(void)
     if (nvs_open(NVS_NS, NVS_READONLY, &h) != ESP_OK) {
         return;
     }
-    uint8_t buf[UI_PAGE_COUNT];
+    uint8_t buf[UI_ID_MAX];
     size_t len = sizeof(buf);
-    if (nvs_get_blob(h, "order", buf, &len) == ESP_OK && len >= 1 && len <= UI_PAGE_COUNT) {
+    if (nvs_get_blob(h, "order", buf, &len) == ESP_OK && len >= 1 && len <= UI_ID_MAX) {
         bool ok = true;
         for (size_t i = 0; i < len; i++) {
-            if (buf[i] >= UI_PAGE_COUNT) {
+            if (buf[i] >= UI_ID_MAX) {
                 ok = false;
             }
         }

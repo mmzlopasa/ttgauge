@@ -25,6 +25,7 @@
 #include "ui.h"
 #include "vdata.h"
 #include "wifi_srv.h"
+#include "ui_custom.h"
 
 static const char *TAG = "ble";
 
@@ -40,8 +41,9 @@ static const ble_uuid128_t s_live_uuid = TT_UUID(0x0002);
 static const ble_uuid128_t s_cfg_uuid = TT_UUID(0x0003);
 static const ble_uuid128_t s_cmd_uuid = TT_UUID(0x0004);
 static const ble_uuid128_t s_info_uuid = TT_UUID(0x0005);
+static const ble_uuid128_t s_scr_uuid = TT_UUID(0x0006);
 
-enum { CHR_LIVE = 1, CHR_CFG, CHR_CMD, CHR_INFO };
+enum { CHR_LIVE = 1, CHR_CFG, CHR_CMD, CHR_INFO, CHR_SCR };
 
 enum { CMD_NONE = 0, CMD_WIFI_ON, CMD_WIFI_OFF, CMD_PAGE, CMD_BEST_RESET, CMD_REBOOT };
 
@@ -127,6 +129,16 @@ static char *info_json(void)
     cJSON_AddStringToObject(w, "pass", wifi_srv_pass());
     cJSON_AddStringToObject(w, "ip", WIFI_AP_IP);
     cJSON_AddBoolToObject(o, "boot_custom", access("/data/boot.png", F_OK) == 0);
+    cJSON *cus = cJSON_AddArrayToObject(o, "custom");
+    for (int i = 0; i < UI_CUSTOM_MAX; i++) {
+        const char *t = g_ui_ready ? ui_custom_title(i) : NULL;
+        if (t) {
+            cJSON *x = cJSON_CreateObject();
+            cJSON_AddNumberToObject(x, "s", i);
+            cJSON_AddStringToObject(x, "t", t);
+            cJSON_AddItemToArray(cus, x);
+        }
+    }
     char *s = cJSON_PrintUnformatted(o);
     cJSON_Delete(o);
     return s;
@@ -150,12 +162,12 @@ static void config_apply(const char *json)
         g_vdata.demo = g_settings.demo;
         save = true;
     }
-    uint8_t ids[UI_PAGE_COUNT];
+    uint8_t ids[UI_ID_MAX];
     int n = 0;
     if (cJSON_IsArray(order)) {
         const cJSON *it;
         cJSON_ArrayForEach(it, order) {
-            if (cJSON_IsNumber(it) && it->valueint >= 0 && it->valueint < UI_PAGE_COUNT && n < UI_PAGE_COUNT) {
+            if (cJSON_IsNumber(it) && it->valueint >= 0 && it->valueint < UI_ID_MAX && n < UI_ID_MAX) {
                 ids[n++] = (uint8_t)it->valueint;
             }
         }
@@ -180,6 +192,44 @@ static void config_apply(const char *json)
 
     if (save) {
         settings_save();
+    }
+    cJSON_Delete(o);
+}
+
+/* SCREEN: {"op":"set","slot":0,"def":{...}} | {"op":"del","slot":0} | {"op":"sel","slot":0}
+ * Citanje vraca opis odabranog utora ("sel") ili {} ako je prazan. */
+static int s_scr_sel;
+
+static void screen_op(const char *json)
+{
+    cJSON *o = cJSON_Parse(json);
+    if (!o) {
+        return;
+    }
+    const cJSON *op = cJSON_GetObjectItem(o, "op");
+    const cJSON *slot = cJSON_GetObjectItem(o, "slot");
+    const int sl = cJSON_IsNumber(slot) ? slot->valueint : -1;
+    if (cJSON_IsString(op) && sl >= 0 && sl < UI_CUSTOM_MAX) {
+        if (!strcmp(op->valuestring, "sel")) {
+            s_scr_sel = sl;
+        } else if (g_ui_ready && !strcmp(op->valuestring, "set")) {
+            const cJSON *def = cJSON_GetObjectItem(o, "def");
+            char *d = def ? cJSON_PrintUnformatted(def) : NULL;
+            if (d) {
+                bsp_display_lock(-1);
+                ui_custom_set(sl, d, true);
+                g_settings.order_n = (uint8_t)ui_nav_get_order(g_settings.order);
+                bsp_display_unlock();
+                cJSON_free(d);
+                settings_save();
+            }
+        } else if (g_ui_ready && !strcmp(op->valuestring, "del")) {
+            bsp_display_lock(-1);
+            ui_custom_delete(sl);
+            g_settings.order_n = (uint8_t)ui_nav_get_order(g_settings.order);
+            bsp_display_unlock();
+            settings_save();
+        }
     }
     cJSON_Delete(o);
 }
@@ -231,6 +281,13 @@ static int chr_access(uint16_t conn_handle, uint16_t attr_handle, struct ble_gat
             return append_str(ctxt->om, config_json());
         case CHR_INFO:
             return append_str(ctxt->om, info_json());
+        case CHR_SCR: {
+            char *j = g_ui_ready ? ui_custom_get_json(s_scr_sel) : NULL;
+            if (!j) {
+                return os_mbuf_append(ctxt->om, "{}", 2) == 0 ? 0 : BLE_ATT_ERR_INSUFFICIENT_RES;
+            }
+            return append_str(ctxt->om, j);
+        }
         default:
             return BLE_ATT_ERR_READ_NOT_PERMITTED;
         }
@@ -249,6 +306,10 @@ static int chr_access(uint16_t conn_handle, uint16_t attr_handle, struct ble_gat
         }
         if (which == CHR_CMD) {
             cmd_parse(buf);
+            return 0;
+        }
+        if (which == CHR_SCR) {
+            screen_op(buf);
             return 0;
         }
         return BLE_ATT_ERR_WRITE_NOT_PERMITTED;
@@ -285,6 +346,12 @@ static const struct ble_gatt_svc_def s_svcs[] = {
                 .access_cb = chr_access,
                 .arg = (void *)CHR_INFO,
                 .flags = BLE_GATT_CHR_F_READ,
+            },
+            {
+                .uuid = &s_scr_uuid.u,
+                .access_cb = chr_access,
+                .arg = (void *)CHR_SCR,
+                .flags = BLE_GATT_CHR_F_READ | BLE_GATT_CHR_F_WRITE,
             },
             {0},
         },

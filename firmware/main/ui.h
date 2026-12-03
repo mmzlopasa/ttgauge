@@ -59,8 +59,21 @@ typedef enum {
     UI_PAGE_COUNT
 } ui_page_id_t;
 
+/* Vlastiti ekrani iz aplikacije imaju ID 16..23 (utor 0..7) */
+#define UI_CUSTOM_FIRST  16
+#define UI_CUSTOM_MAX    8
+#define UI_ID_MAX        (UI_CUSTOM_FIRST + UI_CUSTOM_MAX)
+
 /* Povezuje ekrane (indeks = ID); u pocetku su svi vidljivi redom. */
 void ui_nav_init(lv_obj_t *const *pages, int count);
+
+/* Dodavanje / uklanjanje ekrana u radu (vlastiti ekrani). Pod display lockom. */
+void ui_nav_register(int id, lv_obj_t *scr, bool show);
+void ui_nav_unregister(int id);
+lv_obj_t *ui_nav_page(int id);
+
+/* Odmah prikazi ekran (bez animacije). Pod display lockom. */
+void ui_nav_jump_id(int id);
 
 /* Vidljivi ekrani redom (ostali su skriveni). Pod display lockom. */
 void ui_nav_set_order(const uint8_t *ids, int n);
