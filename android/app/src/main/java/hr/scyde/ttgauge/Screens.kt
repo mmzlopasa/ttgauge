@@ -4,7 +4,17 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** Izvor podatka za vlastiti ekran (kljuc mora odgovarati firmwareu). */
-data class Source(val key: String, val label: String, val unit: String, val min: Float, val max: Float, val warn: Float, val dec: Int)
+data class Source(val key: String, val label: String, val unit: String, val min: Float, val max: Float, val warn: Float, val dec: Int) {
+    /** Kratki natpis na zaslonu (kao firmware kad je natpis prazan). */
+    val short: String get() = SHORT[key] ?: unit
+}
+
+private val SHORT = mapOf(
+    "rpm" to "RPM", "speed" to "KM/H", "gear" to "GEAR", "water" to "WATER \u00B0C", "oil" to "OIL \u00B0C",
+    "intake" to "INTAKE \u00B0C", "map" to "MAP KPA", "vac" to "VACUUM BAR", "load" to "LOAD %", "thr" to "THROTTLE %",
+    "pedal" to "PEDAL %", "ign" to "IGNITION \u00B0", "maf" to "AIR G/S", "batt" to "BATTERY V", "lambda" to "LAMBDA",
+    "afr" to "AFR", "stft" to "STFT %", "ltft" to "LTFT %", "torque" to "TORQUE NM", "power" to "POWER KS",
+)
 
 val SOURCES = listOf(
     Source("rpm", "Okretaji", "RPM", 0f, 7000f, 6500f, 0),
@@ -61,7 +71,7 @@ data class Widget(
     }
 
     companion object {
-        fun fromSource(s: Source) = Widget(s.key, s.unit, s.min, s.max, s.warn, s.dec)
+        fun fromSource(s: Source) = Widget(s.key, "", s.min, s.max, s.warn, s.dec)
         fun parse(o: JSONObject) = Widget(
             src = o.optString("s", "rpm"),
             label = o.optString("l", ""),

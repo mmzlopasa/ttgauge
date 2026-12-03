@@ -50,16 +50,30 @@ typedef struct {
     const char *key;
     const char *unit;
     const char *icon;
+    const char *name;
 } src_t;
 
 static const src_t SRC[] = {
-    {"rpm", "RPM", IC_CAR},       {"speed", "KM/H", IC_SPEED},  {"gear", "GEAR", IC_SWAP},
-    {"water", "\xC2\xB0" "C", IC_WATER}, {"oil", "\xC2\xB0" "C", IC_OIL}, {"intake", "\xC2\xB0" "C", IC_AIR},
-    {"map", "KPA", IC_PRESS},     {"vac", "BAR", IC_PRESS},     {"load", "%", IC_CAR},
-    {"thr", "%", IC_TUNE},        {"pedal", "%", IC_SPEED},     {"ign", "\xC2\xB0", IC_BOLT},
-    {"maf", "G/S", IC_AIR},       {"batt", "V", IC_BATTERY},    {"lambda", "", IC_WAVES},
-    {"afr", "AFR", IC_WAVES},     {"stft", "%", IC_FUEL},       {"ltft", "%", IC_FUEL},
-    {"torque", "NM", IC_EQ},      {"power", "KS", IC_FIRE},
+    {"rpm", "RPM", IC_CAR, "RPM"},
+    {"speed", "KM/H", IC_SPEED, "KM/H"},
+    {"gear", "", IC_SWAP, "GEAR"},
+    {"water", "\xC2\xB0" "C", IC_WATER, "WATER"},
+    {"oil", "\xC2\xB0" "C", IC_OIL, "OIL"},
+    {"intake", "\xC2\xB0" "C", IC_AIR, "INTAKE"},
+    {"map", "KPA", IC_PRESS, "MAP"},
+    {"vac", "BAR", IC_PRESS, "VACUUM"},
+    {"load", "%", IC_CAR, "LOAD"},
+    {"thr", "%", IC_TUNE, "THROTTLE"},
+    {"pedal", "%", IC_SPEED, "PEDAL"},
+    {"ign", "\xC2\xB0", IC_BOLT, "IGNITION"},
+    {"maf", "G/S", IC_AIR, "AIR"},
+    {"batt", "V", IC_BATTERY, "BATTERY"},
+    {"lambda", "", IC_WAVES, "LAMBDA"},
+    {"afr", "", IC_WAVES, "AFR"},
+    {"stft", "%", IC_FUEL, "STFT"},
+    {"ltft", "%", IC_FUEL, "LTFT"},
+    {"torque", "NM", IC_EQ, "TORQUE"},
+    {"power", "KS", IC_FIRE, "POWER"},
 };
 
 static const char *const ICONS[] = {
@@ -215,7 +229,19 @@ static char *def_json(const cscreen_t *c)
 
 static const char *label_of(const cw_t *w)
 {
-    return w->label[0] ? w->label : src_find(w->src)->unit;
+    if (w->label[0]) {
+        return w->label;
+    }
+    static char buf[UI_CUSTOM_MAX * MAX_W][24];
+    static int next;
+    const src_t *s = src_find(w->src);
+    char *b = buf[next++ % (UI_CUSTOM_MAX * MAX_W)];
+    if (s->unit[0] && strcmp(s->unit, s->name) != 0) {
+        snprintf(b, 24, "%s %s", s->name, s->unit);
+    } else {
+        snprintf(b, 24, "%s", s->name);
+    }
+    return b;
 }
 
 static bool warn_of(const cw_t *w, float v)
@@ -254,10 +280,16 @@ static void update_cb(lv_timer_t *t)
 
 static lv_obj_t *bar_row(lv_obj_t *scr, const cw_t *w, int32_t y, lv_obj_t **val_out)
 {
-    lv_obj_t *n = ui_label(scr, &font_txt_b, UI_SUB, "", -60, y - 22);
+    lv_obj_t *n = ui_label(scr, &font_txt_b, UI_SUB, "", 0, 0);
     lv_label_set_text_fmt(n, "%s  %s", src_find(w->src)->icon, label_of(w));
     lv_obj_set_style_text_letter_space(n, 1, 0);
-    *val_out = ui_label(scr, &font_num_m, UI_TEXT, "--", 90, y - 22);
+    lv_obj_set_width(n, 160);
+    lv_obj_set_style_text_align(n, LV_TEXT_ALIGN_LEFT, 0);
+    lv_obj_align(n, LV_ALIGN_CENTER, -40, y - 20);
+    *val_out = ui_label(scr, &font_num_m, UI_TEXT, "--", 0, 0);
+    lv_obj_set_width(*val_out, 90);
+    lv_obj_set_style_text_align(*val_out, LV_TEXT_ALIGN_RIGHT, 0);
+    lv_obj_align(*val_out, LV_ALIGN_CENTER, 75, y - 22);
     lv_obj_t *track = lv_obj_create(scr);
     lv_obj_remove_style_all(track);
     lv_obj_set_size(track, 240, 8);

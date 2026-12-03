@@ -102,7 +102,7 @@ private fun fmtWidget(d: LiveData, w: Widget): String {
 /** Pregled ekrana onako kako ce izgledati na zaslonu (pribliznо). */
 @Composable
 fun ScreenPreview(def: ScreenDef, live: LiveData, modifier: Modifier = Modifier) {
-    val label = { w: Widget -> w.label.ifBlank { sourceOf(w.src).unit } }
+    val label = { w: Widget -> w.label.ifBlank { sourceOf(w.src).short } }
     val warn = { w: Widget -> w.warn > w.min && (live.valueOf(w.src) ?: 0f) >= w.warn }
     Box(
         modifier.clip(CircleShape).background(Color.Black).border(3.dp, Color(0xFF141A27), CircleShape),
@@ -314,8 +314,9 @@ fun EditorScreen(vm: MainViewModel, slot: Int, initial: ScreenDef, onClose: () -
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
                             value = w.label,
-                            onValueChange = { v -> def = def.copy(widgets = def.widgets.toMutableList().also { it[i] = w.copy(label = v.uppercase().take(10)) }) },
+                            onValueChange = { v -> def = def.copy(widgets = def.widgets.toMutableList().also { it[i] = w.copy(label = v.uppercase().take(12)) }) },
                             label = { Text("Natpis", fontSize = 11.sp) }, singleLine = true,
+                            placeholder = { Text(sourceOf(w.src).short, color = Sub, fontSize = 12.sp) },
                             modifier = Modifier.weight(1f), colors = fieldColors(),
                         )
                         NumField("Decimale", w.dec.toFloat(), { v ->
