@@ -18,23 +18,21 @@ android {
         versionName = "1.0.$buildNumber"
     }
 
+    // Stalni potpis (standardni "debug" kljuc u repou), da se nove verzije
+    // instaliraju preko stare bez brisanja aplikacije.
     signingConfigs {
-        create("release") {
-            val ks = System.getenv("TTG_KEYSTORE")
-            if (ks != null && file(ks).exists()) {
-                storeFile = file(ks)
-                storePassword = System.getenv("TTG_KEYSTORE_PASS")
-                keyAlias = System.getenv("TTG_KEY_ALIAS")
-                keyPassword = System.getenv("TTG_KEY_PASS")
-            }
+        getByName("debug") {
+            storeFile = file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
         }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
-            val rel = signingConfigs.getByName("release")
-            signingConfig = if (rel.storeFile != null) rel else signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
 
@@ -47,6 +45,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 
