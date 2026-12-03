@@ -63,6 +63,10 @@ CONFIG_BT_NIMBLE_SM_SC=n
 
 # WiFi (pristupna tocka na zahtjev) - medjuspremnici u PSRAM gdje moze
 CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y
+# manje WiFi medjuspremnika u internoj RAM (zaslon treba brzu memoriju)
+CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=8
+CONFIG_ESP_WIFI_RX_BA_WIN=8
+CONFIG_ESP_WIFI_DYNAMIC_TX_BUFFER=y
 CONFIG_ESP_COEX_SW_COEXIST_ENABLE=y
 CONFIG_HTTPD_MAX_REQ_HDR_LEN=1024
 
