@@ -74,10 +74,11 @@ static int live_build(uint8_t *b)
     const vdata_t *v = &g_vdata;
     int now = 0;
     bright_get(NULL, NULL, &now);
+    const int page = g_ui_ready ? ui_nav_current_id() : 0;
     put16(b + 0, clamp_i(v->rpm, 0, 65535));
     put16(b + 2, clamp_i(v->speed_kmh * 10, 0, 65535));
     b[4] = (uint8_t)(int8_t)v->gear;
-    b[5] = (uint8_t)ui_nav_current_id();
+    b[5] = (uint8_t)page;
     put16(b + 6, clamp_i(v->coolant_c * 10, -32768, 32767));
     put16(b + 8, clamp_i(v->oil_c * 10, -32768, 32767));
     put16(b + 10, clamp_i(v->intake_c * 10, -32768, 32767));
@@ -160,6 +161,10 @@ static void config_apply(const char *json)
         }
     }
 
+    if (!g_ui_ready) {
+        cJSON_Delete(o);
+        return; /* zaslon se jos pali */
+    }
     bsp_display_lock(-1);
     if (cJSON_IsNumber(day) || cJSON_IsNumber(night)) {
         int d0 = 0, n0 = 0;
@@ -383,7 +388,7 @@ static void worker_task(void *param)
         vTaskDelay(pdMS_TO_TICKS(LIVE_PERIOD_MS));
 
         const int cmd = s_cmd;
-        if (cmd != CMD_NONE) {
+        if (cmd != CMD_NONE && g_ui_ready) {
             s_cmd = CMD_NONE;
             switch (cmd) {
             case CMD_WIFI_ON:

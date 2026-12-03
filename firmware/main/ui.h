@@ -12,6 +12,9 @@
 #define UI_BOOT_FILE_VFS   "/sdcard/boot.png"
 #define UI_BOOT_FILE_LVGL  "S:/sdcard/boot.png"
 
+/* true kad su svi ekrani izgradjeni (Bluetooth tek tada smije mijenjati zaslon) */
+extern volatile bool g_ui_ready;
+
 /* Pokrece boot ekran, gradi ekrane i prelazi na sat. Pozvati BEZ display locka (sam zakljucava). */
 void ui_start(void);
 

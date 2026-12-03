@@ -19,6 +19,7 @@
 #include "vdata.h"
 #include "ble.h"
 #include "esp_spiffs.h"
+#include "esp_heap_caps.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
@@ -123,6 +124,14 @@ static void data_format_task(void *arg)
     vTaskDelete(NULL);
 }
 
+static void ram_log(const char *where)
+{
+    ESP_LOGI(TAG, "RAM %s: interna slobodno %u B (najveci blok %u B), PSRAM %u KB", where,
+             (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+             (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
+             (unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024));
+}
+
 void app_main(void)
 {
     esp_err_t err = nvs_flash_init();
@@ -136,6 +145,11 @@ void app_main(void)
 
     const bool data_ok = data_mount(false) == ESP_OK;
 
+    /* Bluetooth prvi: njegov kontroler treba blok interne RAM koji kasnije ne bi nasao */
+    ram_log("prije Bluetootha");
+    ble_start();
+    ram_log("nakon Bluetootha");
+
     if (sdcard_mount() == ESP_OK) {
         ESP_LOGI(TAG, "SD kartica montirana na /sdcard");
     } else {
@@ -143,6 +157,7 @@ void app_main(void)
     }
 
     /* Ekran se pali crn i sa svjetlinom 0 (bez bijelog bljeska) */
+    ram_log("prije zaslona");
     if (!disp_start()) {
         ESP_LOGE(TAG, "Ekran se nije pokrenuo");
         return;
@@ -154,5 +169,5 @@ void app_main(void)
     if (!data_ok) {
         xTaskCreate(data_format_task, "data_fmt", 4096, NULL, 2, NULL);
     }
-    ble_start();
+    ram_log("nakon zaslona");
 }

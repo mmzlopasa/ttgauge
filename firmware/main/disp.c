@@ -18,7 +18,7 @@ static const char *TAG = "disp";
 /* Iz BSP-a (nije u javnom zaglavlju, ali funkcija je javna). */
 esp_err_t bsp_touch_new(const bsp_display_cfg_t *cfg, esp_lcd_touch_handle_t *ret_touch);
 
-#define BUF_LINES   32          /* 2 x 466 x 32 x 2 B = ~60 KB interne memorije */
+#define BUF_LINES   24          /* 2 x 466 x 24 x 2 B = ~45 KB interne memorije */
 #define CLEAR_LINES 16
 
 static esp_lcd_panel_io_handle_t s_io;

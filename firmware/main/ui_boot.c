@@ -9,6 +9,8 @@
 
 static const char *TAG = "ui_boot";
 
+volatile bool g_ui_ready;
+
 /* Boot slika ugradena u firmware (main/boot_logo.c). */
 LV_IMAGE_DECLARE(boot_logo);
 
@@ -79,5 +81,6 @@ void ui_start(void)
     const uint32_t wait = spent < UI_BOOT_MS ? UI_BOOT_MS - spent : 0;
     ESP_LOGI(TAG, "Ekrani izgradjeni za %u ms", (unsigned)spent);
     lv_screen_load_anim(pages[ui_nav_first_id()], LV_SCREEN_LOAD_ANIM_FADE_IN, UI_FADE_MS, wait, true);
+    g_ui_ready = true;
     bsp_display_unlock();
 }
