@@ -1,0 +1,119 @@
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/time.h>
+#include <time.h>
+
+#include "esp_log.h"
+#include "nvs_flash.h"
+#include "esp_vfs_fat.h"
+#include "driver/sdmmc_host.h"
+#include "lvgl.h"
+#include "bsp/esp-bsp.h"
+#include "bsp/display.h"
+
+#include "rtc_pcf85063.h"
+#include "ui.h"
+#include "disp.h"
+
+static const char *TAG = "main";
+
+#define SD_MOUNT_POINT "/sdcard"
+
+/* SD kartica (1-bit SDMMC: CMD=GPIO1, CLK=GPIO2, D0=GPIO3).
+ * Montiramo je sami da program ne stane ako kartica nije umetnuta. */
+static esp_err_t sdcard_mount(void)
+{
+    const esp_vfs_fat_sdmmc_mount_config_t mount_cfg = {
+        .format_if_mount_failed = false,
+        .max_files = 5,
+        .allocation_unit_size = 16 * 1024,
+    };
+    sdmmc_host_t host = SDMMC_HOST_DEFAULT();
+    sdmmc_slot_config_t slot = SDMMC_SLOT_CONFIG_DEFAULT();
+    slot.width = 1;
+    slot.clk = GPIO_NUM_2;
+    slot.cmd = GPIO_NUM_1;
+    slot.d0 = GPIO_NUM_3;
+    slot.d1 = GPIO_NUM_NC;
+    slot.d2 = GPIO_NUM_NC;
+    slot.d3 = GPIO_NUM_NC;
+    slot.flags |= SDMMC_SLOT_FLAG_INTERNAL_PULLUP;
+
+    sdmmc_card_t *card = NULL;
+    return esp_vfs_fat_sdmmc_mount(SD_MOUNT_POINT, &host, &slot, &mount_cfg, &card);
+}
+
+/* Zagreb: CET zimi, CEST ljeti */
+#define TZ_LOCAL "CET-1CEST,M3.5.0,M10.5.0/3"
+
+/* Vrijeme kad je firmware kompajliran (lokalno vrijeme racunala), kao rezervni izvor. */
+static time_t build_time_utc(void)
+{
+    static const char months[] = "JanFebMarAprMayJunJulAugSepOctNovDec";
+    char mon[4] = {0};
+    struct tm t = {0};
+    sscanf(__DATE__, "%3s %d %d", mon, &t.tm_mday, &t.tm_year);
+    sscanf(__TIME__, "%d:%d:%d", &t.tm_hour, &t.tm_min, &t.tm_sec);
+    const char *p = strstr(months, mon);
+    t.tm_mon = p ? (int)((p - months) / 3) : 0;
+    t.tm_year -= 1900;
+    t.tm_isdst = -1;
+    return mktime(&t); /* TZ je vec postavljen, pa mktime vraca UTC */
+}
+
+static void time_init(void)
+{
+    setenv("TZ", TZ_LOCAL, 1);
+    tzset();
+
+    time_t now = 0;
+    esp_err_t err = pcf_rtc_init(bsp_i2c_get_handle());
+    if (err == ESP_OK) {
+        err = pcf_rtc_read(&now);
+    }
+
+    if (err == ESP_OK) {
+        ESP_LOGI(TAG, "Vrijeme iz RTC-a");
+    } else {
+        now = build_time_utc();
+        ESP_LOGW(TAG, "RTC nije postavljen (%s), koristim vrijeme kompajliranja",
+                 esp_err_to_name(err));
+        if (pcf_rtc_write(now) != ESP_OK) {
+            ESP_LOGW(TAG, "Upis u RTC nije uspio");
+        }
+    }
+
+    struct timeval tv = { .tv_sec = now, .tv_usec = 0 };
+    settimeofday(&tv, NULL);
+
+    struct tm lt;
+    localtime_r(&now, &lt);
+    ESP_LOGI(TAG, "Lokalno vrijeme: %02d.%02d.%04d %02d:%02d:%02d",
+             lt.tm_mday, lt.tm_mon + 1, lt.tm_year + 1900,
+             lt.tm_hour, lt.tm_min, lt.tm_sec);
+}
+
+void app_main(void)
+{
+    esp_err_t err = nvs_flash_init();
+    if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+        nvs_flash_erase();
+        nvs_flash_init();
+    }
+
+    if (sdcard_mount() == ESP_OK) {
+        ESP_LOGI(TAG, "SD kartica montirana na /sdcard");
+    } else {
+        ESP_LOGW(TAG, "SD kartica nije dostupna");
+    }
+
+    /* Ekran se pali crn i sa svjetlinom 0 (bez bijelog bljeska) */
+    if (!disp_start()) {
+        ESP_LOGE(TAG, "Ekran se nije pokrenuo");
+        return;
+    }
+
+    time_init();
+    ui_start();   /* sam zakljucava LVGL */
+}
