@@ -218,6 +218,57 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /**
+     * Salje datoteku na zaslon preko Bluetootha (bez WiFi-ja).
+     * Svaki paket nosi svoj pomak, pa zaslon odmah prepozna izgubljeni paket.
+     */
+    private suspend fun sendOverBle(kind: String, data: ByteArray, title: String, label: String) {
+        suspend fun st(): JSONObject =
+            ble.readString(GaugeBle.XFER)?.let { runCatching { JSONObject(it) }.getOrNull() }
+                ?: throw IllegalStateException("Zaslon ne odgovara")
+        ble.fastLink(true)
+        try {
+            delay(300)
+            if (!ble.command("xfer:$kind:${data.size}")) throw IllegalStateException("Zaslon nije primio naredbu")
+            st().let { if (it.optString("st") != "rx") throw IllegalStateException(it.optString("err").ifEmpty { "Zaslon nije spreman" }) }
+            val chunk = (ble.mtu - 3 - 4).coerceIn(20, 240)
+            var off = 0
+            var lastCheck = 0
+            val t0 = System.currentTimeMillis()
+            while (off < data.size) {
+                val n = minOf(chunk, data.size - off)
+                val pkt = ByteArray(4 + n)
+                pkt[0] = off.toByte(); pkt[1] = (off shr 8).toByte(); pkt[2] = (off shr 16).toByte(); pkt[3] = (off shr 24).toByte()
+                System.arraycopy(data, off, pkt, 4, n)
+                var sent = false
+                for (attempt in 0 until 3) {
+                    if (ble.writeNoRsp(GaugeBle.XFER, pkt)) { sent = true; break }
+                    delay(50)
+                }
+                if (!sent) throw IllegalStateException("Bluetooth veza je prekinuta")
+                off += n
+                if (off - lastCheck >= 64 * 1024 || off == data.size) {
+                    lastCheck = off
+                    val s = st()
+                    if (s.optString("st") == "err") throw IllegalStateException(s.optString("err"))
+                    val secs = (System.currentTimeMillis() - t0) / 1000f
+                    val kbs = if (secs > 0) (off / 1024f / secs).toInt() else 0
+                    job.value = WorkState(title, "$label  ($kbs kB/s)", off.toFloat() / data.size)
+                }
+            }
+            job.value = WorkState(title, "Provjeravam...", 1f)
+            ble.command("xfer:end")
+            delay(300)
+            val fin = st()
+            if (fin.optString("st") != "ok") throw IllegalStateException(fin.optString("err").ifEmpty { "Provjera nije uspjela" })
+        } catch (e: Exception) {
+            runCatching { ble.command("xfer:abort") }
+            throw e
+        } finally {
+            ble.fastLink(false)
+        }
+    }
+
     /** Priprema slike: srednji kvadrat, 466 x 466, PNG. */
     fun prepareImage(uri: Uri) = viewModelScope.launch {
         val bmp = withContext(Dispatchers.Default) {
@@ -247,7 +298,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun uploadBootImage() = viewModelScope.launch {
         val png = bootPng ?: return@launch
         try {
-            viaWifi("Boot slika") { network, ip ->
+            if (info.value?.xfer == true) {
+                sendOverBle("boot", png, "Boot slika", "Saljem sliku preko Bluetootha...")
+            } else viaWifi("Boot slika") { network, ip ->
                 net.post(network, ip, "/boot", png, "image/png") { p ->
                     job.value = WorkState("Boot slika", "Saljem sliku...", p)
                 }
@@ -261,8 +314,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun restoreBootLogo() = viewModelScope.launch {
         try {
-            viaWifi("Originalni logo") { network, ip -> net.delete(network, ip, "/boot") }
-            job.value = WorkState("Originalni logo", "Vracen je ugradeni logo.", done = true)
+            if (info.value?.xfer == true) {
+                ble.command("boot:del")
+            } else viaWifi("Originalni logo") { network, ip -> net.delete(network, ip, "/boot") }
+            job.value = WorkState("Originalni logo", "Vracena je animacija paljenja.", done = true)
             refresh()
         } catch (e: Exception) {
             job.value = WorkState("Originalni logo", e.message ?: "Greska", error = true)
@@ -279,7 +334,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         try {
             job.value = WorkState("Nadogradnja", "Preuzimam ${rel.version}...", 0f)
             val bin = FirmwareRepo.download(rel.binUrl) { p -> job.value = WorkState("Nadogradnja", "Preuzimam ${rel.version}...", p) }
-            viaWifi("Nadogradnja") { network, ip ->
+            if (info.value?.xfer == true) {
+                sendOverBle("fw", bin, "Nadogradnja", "Saljem preko Bluetootha...")
+            } else viaWifi("Nadogradnja") { network, ip ->
                 net.post(network, ip, "/ota", bin, "application/octet-stream") { p ->
                     job.value = WorkState("Nadogradnja", "Saljem na zaslon...", p)
                 }

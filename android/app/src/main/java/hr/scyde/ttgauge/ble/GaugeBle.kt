@@ -44,6 +44,7 @@ class GaugeBle(private val context: Context) {
         val CMD: UUID = uuid(0x0004)
         val INFO: UUID = uuid(0x0005)
         val SCREEN: UUID = uuid(0x0006)
+        val XFER: UUID = uuid(0x0007)
         val CCCD: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
     }
 
@@ -65,6 +66,17 @@ class GaugeBle(private val context: Context) {
     private var scanning = false
 
     val isBluetoothOn: Boolean get() = adapter?.isEnabled == true
+
+    /** Dogovorena velicina paketa (ATT MTU). */
+    @Volatile var mtu: Int = 23
+        private set
+
+    /** Brza veza (kratki interval) za prijenos datoteka. */
+    fun fastLink(on: Boolean) {
+        gatt?.requestConnectionPriority(
+            if (on) BluetoothGatt.CONNECTION_PRIORITY_HIGH else BluetoothGatt.CONNECTION_PRIORITY_BALANCED,
+        )
+    }
 
     /** Trazi zaslon i spaja se. Vraca true kad je veza spremna. */
     suspend fun connect(): Boolean {
@@ -141,6 +153,7 @@ class GaugeBle(private val context: Context) {
             runCatching { it.close() }
         }
         gatt = null
+        mtu = 23
         if (_state.value != ConnState.SCANNING) _state.value = ConnState.IDLE
     }
 
@@ -159,6 +172,18 @@ class GaugeBle(private val context: Context) {
         val def = CompletableDeferred<Boolean>()
         pendingWrite = def
         ch.writeType = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+        ch.value = data
+        if (!g.writeCharacteristic(ch)) return@withLock false
+        runCatching { withTimeout(5_000) { def.await() } }.getOrDefault(false)
+    }
+
+    /** Pisanje bez potvrde (brzo); ceka da Android preuzme paket. */
+    suspend fun writeNoRsp(uuid: UUID, data: ByteArray): Boolean = opMutex.withLock {
+        val g = gatt ?: return@withLock false
+        val ch = g.getService(SERVICE)?.getCharacteristic(uuid) ?: return@withLock false
+        val def = CompletableDeferred<Boolean>()
+        pendingWrite = def
+        ch.writeType = BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
         ch.value = data
         if (!g.writeCharacteristic(ch)) return@withLock false
         runCatching { withTimeout(5_000) { def.await() } }.getOrDefault(false)
@@ -187,6 +212,7 @@ class GaugeBle(private val context: Context) {
 
         override fun onMtuChanged(g: BluetoothGatt, mtu: Int, status: Int) {
             Log.i(TAG, "MTU $mtu")
+            if (status == BluetoothGatt.GATT_SUCCESS) this@GaugeBle.mtu = mtu
             g.discoverServices()
         }
 

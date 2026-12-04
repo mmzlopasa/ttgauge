@@ -19,6 +19,7 @@
 #include "vdata.h"
 #include "ble.h"
 #include "gps.h"
+#include "xfer.h"
 #include "esp_spiffs.h"
 #include "esp_heap_caps.h"
 #include "freertos/FreeRTOS.h"
@@ -166,6 +167,7 @@ void app_main(void)
         return;
     }
 
+    xfer_sd_update();   /* ako je na SD kartici novi firmware, flasha ga i ponovno pokrene */
     time_init();
     gps_start();  /* I2C je spreman; GPS ujedno ispravlja sat */
     ui_start();   /* sam zakljucava LVGL */

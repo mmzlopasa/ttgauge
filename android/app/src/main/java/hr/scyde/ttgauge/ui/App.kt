@@ -461,7 +461,7 @@ private fun BootTab(vm: MainViewModel) {
         Card {
             SectionTitle("Slika pri paljenju")
             Text(
-                "Odaberi sliku iz galerije. Aplikacija je izreze na krug kakav je zaslon i posalje je preko WiFija.",
+                "Odaberi sliku iz galerije. Aplikacija je izreze na krug kakav je zaslon i posalje je preko Bluetootha.",
                 color = Sub, fontSize = 13.sp,
             )
             Spacer(Modifier.height(16.dp))
@@ -527,7 +527,7 @@ private fun SystemTab(vm: MainViewModel) {
                 colors = ButtonDefaults.buttonColors(containerColor = if (newer) Blue else Edge),
                 modifier = Modifier.fillMaxWidth(),
             ) { Text(if (newer) "Nadogradi zaslon" else "Ponovno instaliraj") }
-            Text("Nadogradnja ide preko WiFija zaslona i traje oko minutu.", color = Sub, fontSize = 12.sp)
+            Text("Nadogradnja ide preko Bluetootha (bez WiFija) i traje 1-2 minute. Drzi mobitel blizu zaslona.", color = Sub, fontSize = 12.sp)
         }
         Spacer(Modifier.height(14.dp))
         Card {

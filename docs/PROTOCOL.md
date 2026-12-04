@@ -73,3 +73,21 @@ Opis ekrana:
 - `s` (izvor): rpm, speed, gear, water, oil, intake, map, vac, load, thr, pedal, ign, maf, batt, lambda, afr, stft, ltft, torque, power
 - `l` natpis, `mn`/`mx` raspon, `wr` granica upozorenja (crveno; 0 = bez), `d` decimale
 - `ic` ikona 0–18: car, temp, oil, water, bolt, speed, flag, trophy, air, battery, fire, chart, timer, target, fuel, eq, press, tune, waves
+
+
+## Prijenos datoteka preko Bluetootha (XFER `7a1f0007-…`)
+
+Bez WiFi-ja (WiFi treba ~45 kB interne RAM koje nema dok rade zaslon i Bluetooth).
+
+1. CMD `xfer:fw:<bajtova>` (firmware) ili `xfer:boot:<bajtova>` (PNG boot slika)
+2. Pisanja na XFER bez potvrde: `[pomak u32 LE][podaci]`, pomaci redom bez rupa
+3. Povremeno citanje XFER: `{"st":"rx|ok|err|idle","off":N,"size":N,"err":"..."}`
+4. CMD `xfer:end` - provjera; firmware se postavlja i zaslon se ponovno pokrece nakon 1,5 s
+5. CMD `xfer:abort` prekida; CMD `boot:del` brise boot sliku
+
+INFO sadrzi `"xfer":1` ako firmware ovo podrzava.
+
+## Nadogradnja sa SD kartice
+
+Kopiraj `ttgauge-firmware.bin` (ili ga preimenuj u `update.bin`) u korijen SD kartice.
+Pri paljenju zaslon ga flasha, preimenuje u `.done` i ponovno se pokrene.

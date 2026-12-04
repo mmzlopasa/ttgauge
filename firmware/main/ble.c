@@ -28,6 +28,7 @@
 #include "wifi_srv.h"
 #include "ui_custom.h"
 #include "rtc_pcf85063.h"
+#include "xfer.h"
 
 #include <sys/time.h>
 #include <time.h>
@@ -47,8 +48,9 @@ static const ble_uuid128_t s_cfg_uuid = TT_UUID(0x0003);
 static const ble_uuid128_t s_cmd_uuid = TT_UUID(0x0004);
 static const ble_uuid128_t s_info_uuid = TT_UUID(0x0005);
 static const ble_uuid128_t s_scr_uuid = TT_UUID(0x0006);
+static const ble_uuid128_t s_xfer_uuid = TT_UUID(0x0007);
 
-enum { CHR_LIVE = 1, CHR_CFG, CHR_CMD, CHR_INFO, CHR_SCR };
+enum { CHR_LIVE = 1, CHR_CFG, CHR_CMD, CHR_INFO, CHR_SCR, CHR_XFER };
 
 enum { CMD_NONE = 0, CMD_WIFI_ON, CMD_WIFI_OFF, CMD_PAGE, CMD_BEST_RESET, CMD_REBOOT };
 
@@ -125,6 +127,7 @@ static char *info_json(void)
     cJSON *o = cJSON_CreateObject();
     cJSON_AddStringToObject(o, "fw", d->version);
     cJSON_AddStringToObject(o, "name", DEV_NAME);
+    cJSON_AddNumberToObject(o, "xfer", 1);   /* zna primati datoteke preko Bluetootha */
     cJSON *pages = cJSON_AddArrayToObject(o, "pages");
     for (int i = 0; i < UI_PAGE_COUNT; i++) {
         cJSON_AddItemToArray(pages, cJSON_CreateString(g_page_names[i]));
@@ -244,6 +247,9 @@ static void screen_op(const char *json)
 
 static void cmd_parse(const char *s)
 {
+    if (xfer_cmd(s)) {
+        return; /* prijenos datoteke (firmware / boot slika) */
+    }
     if (strcmp(s, "wifi:on") == 0) {
         s_cmd = CMD_WIFI_ON;
     } else if (strcmp(s, "wifi:off") == 0) {
@@ -301,6 +307,8 @@ static int chr_access(uint16_t conn_handle, uint16_t attr_handle, struct ble_gat
             }
             return append_str(ctxt->om, j);
         }
+        case CHR_XFER:
+            return append_str(ctxt->om, xfer_status_json());
         default:
             return BLE_ATT_ERR_READ_NOT_PERMITTED;
         }
@@ -311,6 +319,10 @@ static int chr_access(uint16_t conn_handle, uint16_t attr_handle, struct ble_gat
         uint16_t len = 0;
         if (ble_hs_mbuf_to_flat(ctxt->om, buf, sizeof(buf) - 1, &len) != 0) {
             return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
+        }
+        if (which == CHR_XFER) {
+            xfer_data((const uint8_t *)buf, len);
+            return 0;
         }
         buf[len] = 0;
         if (which == CHR_CFG) {
@@ -365,6 +377,12 @@ static const struct ble_gatt_svc_def s_svcs[] = {
                 .access_cb = chr_access,
                 .arg = (void *)CHR_SCR,
                 .flags = BLE_GATT_CHR_F_READ | BLE_GATT_CHR_F_WRITE,
+            },
+            {
+                .uuid = &s_xfer_uuid.u,
+                .access_cb = chr_access,
+                .arg = (void *)CHR_XFER,
+                .flags = BLE_GATT_CHR_F_READ | BLE_GATT_CHR_F_WRITE | BLE_GATT_CHR_F_WRITE_NO_RSP,
             },
             {0},
         },
@@ -508,7 +526,7 @@ static void worker_task(void *param)
             }
         }
 
-        if (s_conn != BLE_HS_CONN_HANDLE_NONE && s_live_sub) {
+        if (s_conn != BLE_HS_CONN_HANDLE_NONE && s_live_sub && !xfer_active()) {
             uint8_t b[32];
             const int n = live_build(b);
             struct os_mbuf *om = ble_hs_mbuf_from_flat(b, n);
