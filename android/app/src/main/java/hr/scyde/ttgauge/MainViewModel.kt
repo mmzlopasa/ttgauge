@@ -63,6 +63,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             while (keepConnected) {
                 if (conn.value != ConnState.READY && job.value?.let { !it.done && !it.error } != true) {
                     if (ble.isBluetoothOn && ble.connect()) {
+                        syncTime()
                         refresh()
                     }
                 }
@@ -137,6 +138,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         watcher?.cancel()
         ble.disconnect()
     }
+
+    /** Zaslon preuzima tocno vrijeme s mobitela (UTC); zona Europe/Zagreb je na zaslonu. */
+    private suspend fun syncTime() {
+        ble.command("time:${System.currentTimeMillis() / 1000}")
+    }
+
+    fun syncTimeNow() = viewModelScope.launch { syncTime() }
 
     suspend fun refresh() {
         val infoTxt = ble.readString(GaugeBle.INFO)

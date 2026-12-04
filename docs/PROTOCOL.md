@@ -9,7 +9,7 @@ Usluga: `7a1f0001-5c3e-4b8a-9d2f-1e6b3c8a9000`
 |---|---|---|---|
 | LIVE | `7a1f0002-…` | read, notify | binarni paket (dolje), 10× u sekundi |
 | CONFIG | `7a1f0003-…` | read, write | JSON `{"day":60,"night":15,"demo":true,"order":[0,1,2]}` |
-| CMD | `7a1f0004-…` | write | tekst: `wifi:on`, `wifi:off`, `page:N`, `best:reset`, `reboot` |
+| CMD | `7a1f0004-…` | write | tekst: `wifi:on`, `wifi:off`, `page:N`, `best:reset`, `reboot`, `time:<unix UTC>` (sat + RTC, app salje pri spajanju) |
 | INFO | `7a1f0005-…` | read | JSON `{"fw":"1.0.12","name":"TT Gauge","pages":[…],"wifi":{"on":false,"ssid":"TTGauge-AB12","pass":"…","ip":"192.168.4.1"},"boot_custom":false}` |
 
 Mobitel prvo traži MTU 247.

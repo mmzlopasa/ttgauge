@@ -26,6 +26,10 @@
 #include "vdata.h"
 #include "wifi_srv.h"
 #include "ui_custom.h"
+#include "rtc_pcf85063.h"
+
+#include <sys/time.h>
+#include <time.h>
 
 static const char *TAG = "ble";
 
@@ -53,6 +57,7 @@ static uint16_t s_live_handle;
 static volatile bool s_live_sub;
 static volatile int s_cmd;
 static volatile int s_cmd_arg;
+static volatile int64_t s_time_set;   /* vrijeme s mobitela (UTC), upis u RTC u radnoj niti */
 
 static void advertise(void);
 
@@ -247,6 +252,11 @@ static void cmd_parse(const char *s)
         s_cmd = CMD_BEST_RESET;
     } else if (strcmp(s, "reboot") == 0) {
         s_cmd = CMD_REBOOT;
+    } else if (strncmp(s, "time:", 5) == 0) {
+        const long long t = atoll(s + 5);
+        if (t > 1700000000LL) {   /* razumna vrijednost (nakon 2023.) */
+            s_time_set = t;
+        }
     } else {
         ESP_LOGW(TAG, "Nepoznata naredba: %s", s);
     }
@@ -453,6 +463,18 @@ static void worker_task(void *param)
     (void)param;
     for (;;) {
         vTaskDelay(pdMS_TO_TICKS(LIVE_PERIOD_MS));
+
+        const int64_t ts = s_time_set;
+        if (ts) {
+            s_time_set = 0;
+            struct timeval tv = { .tv_sec = (time_t)ts, .tv_usec = 0 };
+            settimeofday(&tv, NULL);
+            if (pcf_rtc_write((time_t)ts) != ESP_OK) {
+                ESP_LOGW(TAG, "Upis vremena u RTC nije uspio");
+            } else {
+                ESP_LOGI(TAG, "Vrijeme postavljeno s mobitela");
+            }
+        }
 
         const int cmd = s_cmd;
         if (cmd != CMD_NONE && g_ui_ready) {

@@ -18,6 +18,7 @@
 #include "settings.h"
 #include "vdata.h"
 #include "ble.h"
+#include "gps.h"
 #include "esp_spiffs.h"
 #include "esp_heap_caps.h"
 #include "freertos/FreeRTOS.h"
@@ -164,6 +165,7 @@ void app_main(void)
     }
 
     time_init();
+    gps_start();  /* I2C je spreman; GPS ujedno ispravlja sat */
     ui_start();   /* sam zakljucava LVGL */
 
     if (!data_ok) {

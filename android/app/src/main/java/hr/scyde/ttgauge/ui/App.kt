@@ -545,6 +545,8 @@ private fun SystemTab(vm: MainViewModel) {
             Spacer(Modifier.height(12.dp))
             OutlinedButton(onClick = { vm.resetBest() }, modifier = Modifier.fillMaxWidth()) { Text("Obrisi rekorde 0-100 / 100-200") }
             Spacer(Modifier.height(8.dp))
+            OutlinedButton(onClick = { vm.syncTimeNow() }, modifier = Modifier.fillMaxWidth()) { Text("Postavi vrijeme s mobitela") }
+            Spacer(Modifier.height(8.dp))
             OutlinedButton(onClick = { vm.reboot() }, modifier = Modifier.fillMaxWidth()) { Text("Ponovno pokreni zaslon") }
         }
         Spacer(Modifier.height(14.dp))
