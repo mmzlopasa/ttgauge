@@ -214,7 +214,7 @@ private fun SourcePicker(current: String, onPick: (String) -> Unit) {
 }
 
 @Composable
-fun EditorScreen(vm: MainViewModel, slot: Int, initial: ScreenDef, onClose: () -> Unit) {
+fun EditorScreen(vm: MainViewModel, slot: Int, initial: ScreenDef, replaces: Int? = null, onClose: () -> Unit) {
     var def by remember { mutableStateOf(initial.normalized()) }
     val live by vm.live.collectAsState()
     var aiText by remember { mutableStateOf("") }
@@ -223,15 +223,15 @@ fun EditorScreen(vm: MainViewModel, slot: Int, initial: ScreenDef, onClose: () -
 
     Column(Modifier.fillMaxSize().background(Bg)) {
         Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onClose) { Icon(Icons.Filled.ArrowBack, "Natrag", tint = TextC) }
-            Text("Uredi ekran", color = TextC, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            IconButton(onClick = onClose) { Icon(Icons.Filled.ArrowBack, "Back", tint = TextC) }
+            Text("Edit screen", color = TextC, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
             Button(
                 onClick = {
-                    vm.saveScreen(slot, def)
+                    vm.saveScreen(slot, def, replaces)
                     onClose()
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = Blue),
-            ) { Text("Posalji na zaslon") }
+            ) { Text("Send to gauge") }
         }
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
             ScreenPreview(def, live ?: LiveData(), Modifier.align(Alignment.CenterHorizontally).size(260.dp))
@@ -245,13 +245,13 @@ fun EditorScreen(vm: MainViewModel, slot: Int, initial: ScreenDef, onClose: () -
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Filled.AutoAwesome, null, tint = BlueLight)
                     Spacer(Modifier.width(8.dp))
-                    Text("AI pomocnik", color = TextC, fontWeight = FontWeight.SemiBold)
+                    Text("AI assistant", color = TextC, fontWeight = FontWeight.SemiBold)
                 }
-                Text("Opisi ekran svojim rijecima, AI ga slozi. Npr. \"temperatura ulja na luku, upozorenje na 120, ispod voda i napon\".", color = Sub, fontSize = 12.sp)
+                Text("Describe the screen in your own words and AI builds it. E.g. \"oil temperature on the arc, warning at 120, water and battery below\".", color = Sub, fontSize = 12.sp)
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
                     value = aiText, onValueChange = { aiText = it },
-                    placeholder = { Text("Sto zelis na ekranu?", color = Sub) },
+                    placeholder = { Text("What do you want on the screen?", color = Sub) },
                     modifier = Modifier.fillMaxWidth(), colors = fieldColors(), minLines = 2,
                 )
                 Spacer(Modifier.height(8.dp))
@@ -268,14 +268,14 @@ fun EditorScreen(vm: MainViewModel, slot: Int, initial: ScreenDef, onClose: () -
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     if (aiBusy) CircularProgressIndicator(Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
-                    else Text("Slozi s AI")
+                    else Text("Build with AI")
                 }
             }
             Spacer(Modifier.height(16.dp))
 
             OutlinedTextField(
                 value = def.title, onValueChange = { def = def.copy(title = it.uppercase().take(14)) },
-                label = { Text("Naslov") }, singleLine = true, modifier = Modifier.fillMaxWidth(), colors = fieldColors(),
+                label = { Text("Title") }, singleLine = true, modifier = Modifier.fillMaxWidth(), colors = fieldColors(),
             )
             Spacer(Modifier.height(12.dp))
             Text("IKONA", color = Sub, fontSize = 11.sp, letterSpacing = 1.sp)
@@ -315,18 +315,18 @@ fun EditorScreen(vm: MainViewModel, slot: Int, initial: ScreenDef, onClose: () -
                         OutlinedTextField(
                             value = w.label,
                             onValueChange = { v -> def = def.copy(widgets = def.widgets.toMutableList().also { it[i] = w.copy(label = v.uppercase().take(12)) }) },
-                            label = { Text("Natpis", fontSize = 11.sp) }, singleLine = true,
+                            label = { Text("Label", fontSize = 11.sp) }, singleLine = true,
                             placeholder = { Text(sourceOf(w.src).short, color = Sub, fontSize = 12.sp) },
                             modifier = Modifier.weight(1f), colors = fieldColors(),
                         )
-                        NumField("Decimale", w.dec.toFloat(), { v ->
+                        NumField("Decimals", w.dec.toFloat(), { v ->
                             def = def.copy(widgets = def.widgets.toMutableList().also { it[i] = w.copy(dec = v.toInt().coerceIn(0, 3)) })
                         }, Modifier.width(100.dp))
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         NumField("Min", w.min, { v -> def = def.copy(widgets = def.widgets.toMutableList().also { it[i] = w.copy(min = v) }) }, Modifier.weight(1f))
                         NumField("Max", w.max, { v -> def = def.copy(widgets = def.widgets.toMutableList().also { it[i] = w.copy(max = v) }) }, Modifier.weight(1f))
-                        NumField("Crveno od", w.warn, { v -> def = def.copy(widgets = def.widgets.toMutableList().also { it[i] = w.copy(warn = v) }) }, Modifier.weight(1f))
+                        NumField("Red from", w.warn, { v -> def = def.copy(widgets = def.widgets.toMutableList().also { it[i] = w.copy(warn = v) }) }, Modifier.weight(1f))
                     }
                 }
             }

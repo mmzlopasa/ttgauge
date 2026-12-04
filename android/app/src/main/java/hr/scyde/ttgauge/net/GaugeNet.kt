@@ -17,7 +17,7 @@ import java.net.URL
 
 /**
  * WiFi veza sa zaslonom (njegova pristupna tocka) i HTTP prijenos.
- * Android prikaze jedan prozor "Spoji se na TTGauge-xxxx" koji treba potvrditi.
+ * Android prikaze jedan prozor "Connect to TTGauge-xxxx" koji treba potvrditi.
  */
 class GaugeNet(private val context: Context) {
 
@@ -41,7 +41,7 @@ class GaugeNet(private val context: Context) {
             }
 
             override fun onUnavailable() {
-                got.completeExceptionally(IllegalStateException("Spajanje na zaslon odbijeno ili nije uspjelo"))
+                got.completeExceptionally(IllegalStateException("Connection to the gauge was refused or failed"))
             }
         }
         cm.requestNetwork(req, cb)
@@ -84,7 +84,7 @@ class GaugeNet(private val context: Context) {
             }
             val code = c.responseCode
             val body = (if (code in 200..299) c.inputStream else c.errorStream)?.use { it.readBytes().toString(Charsets.UTF_8) } ?: ""
-            if (code !in 200..299) throw IllegalStateException("Zaslon je odbio ($code): $body")
+            if (code !in 200..299) throw IllegalStateException("The gauge refused ($code): $body")
             body
         } finally {
             c.disconnect()
@@ -154,7 +154,7 @@ object FirmwareRepo {
                 hops++
                 continue
             }
-            if (code !in 200..299) throw IllegalStateException("Preuzimanje nije uspjelo ($code)")
+            if (code !in 200..299) throw IllegalStateException("Download failed ($code)")
             break
         }
         val total = c.contentLengthLong

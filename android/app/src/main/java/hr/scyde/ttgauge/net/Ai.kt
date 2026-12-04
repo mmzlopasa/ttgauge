@@ -11,7 +11,7 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 
-/** AI pomocnik: od opisa ("napravi ekran za temperaturu ulja s upozorenjem na 120") slozi ekran. */
+/** AI pomocnik: od opisa ("make an oil temperature screen with a warning at 120") slozi ekran. */
 object AiDesigner {
     private const val URL_API = "https://api.anthropic.com/v1/messages"
     const val MODEL = "claude-sonnet-5-5"
@@ -57,7 +57,7 @@ object AiDesigner {
             val txt = (if (code in 200..299) c.inputStream else c.errorStream)?.use { it.readBytes().toString(Charsets.UTF_8) } ?: ""
             if (code !in 200..299) {
                 val msg = runCatching { JSONObject(txt).getJSONObject("error").getString("message") }.getOrDefault(txt.take(200))
-                throw IllegalStateException(if (code == 401) "AI kljuc nije ispravan" else "AI greska ($code): $msg")
+                throw IllegalStateException(if (code == 401) "AI key is not valid" else "AI error ($code): $msg")
             }
             val content = JSONObject(txt).getJSONArray("content")
             val sb = StringBuilder()
@@ -68,8 +68,8 @@ object AiDesigner {
             val out = sb.toString()
             val start = out.indexOf('{')
             val end = out.lastIndexOf('}')
-            if (start < 0 || end <= start) throw IllegalStateException("AI nije vratio opis ekrana")
-            ScreenDef.parse(out.substring(start, end + 1)) ?: throw IllegalStateException("AI opis ekrana nije ispravan")
+            if (start < 0 || end <= start) throw IllegalStateException("AI returned no screen")
+            ScreenDef.parse(out.substring(start, end + 1)) ?: throw IllegalStateException("AI screen description is invalid")
         } finally {
             c.disconnect()
         }

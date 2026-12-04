@@ -26,6 +26,7 @@ lv_obj_t *ui_clock_create(void);
 lv_obj_t *ui_ghost_create(void);   /* maskota GHOST */
 void ui_ghost_stats(uint32_t *pts, uint32_t *km, uint32_t *med);
 void ui_perf_bests(uint32_t *a_ms, uint32_t *b_ms);
+void ui_gforce_get(float *lat, float *lon);
 lv_obj_t *ui_gps_create(void);     /* GPS brzina, kompas, sateliti */
 lv_obj_t *ui_map_create(void);     /* karta s GPS polozajem (SD kartica) */
 lv_obj_t *ui_dyno_create(void);    /* krivulja snage i momenta */

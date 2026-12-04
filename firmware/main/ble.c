@@ -31,6 +31,7 @@
 #include "rtc_pcf85063.h"
 #include "xfer.h"
 #include "pulls.h"
+#include "gps.h"
 
 #include <sys/time.h>
 #include <time.h>
@@ -82,6 +83,14 @@ static int clamp_i(float v, int lo, int hi)
 }
 
 /* LIVE paket, 26 bajtova, little endian (vidi docs/PROTOCOL.md) */
+static void put32(uint8_t *p, int32_t v)
+{
+    p[0] = (uint8_t)v;
+    p[1] = (uint8_t)(v >> 8);
+    p[2] = (uint8_t)(v >> 16);
+    p[3] = (uint8_t)(v >> 24);
+}
+
 static int live_build(uint8_t *b)
 {
     const vdata_t *v = &g_vdata;
@@ -104,7 +113,37 @@ static int live_build(uint8_t *b)
     put16(b + 22, clamp_i(v->torque_nm, -32768, 32767));
     b[24] = (uint8_t)((v->demo ? 1 : 0) | (wifi_srv_is_on() ? 2 : 0));
     b[25] = (uint8_t)now;
-    return 26;
+    /* --- prosirenje (sve sto pokazuju ekrani), od bajta 26 --- */
+    b[26] = (uint8_t)clamp_i(v->pedal_pct, 0, 255);
+    b[27] = (uint8_t)((g_gps.present ? 1 : 0) | (g_gps.fix ? 2 : 0) | (g_pulls.active ? 4 : 0));
+    put16(b + 28, clamp_i(v->stft_pct * 10, -32768, 32767));
+    put16(b + 30, clamp_i(v->ltft_pct * 10, -32768, 32767));
+    put16(b + 32, clamp_i(v->maf_gs * 10, 0, 65535));
+    put16(b + 34, clamp_i(v->cat_c, -32768, 32767));
+    for (int i = 0; i < 6; i++) {
+        b[36 + i] = (uint8_t)(int8_t)clamp_i(v->knock_deg[i] * 10, -127, 127);
+    }
+    float glat = 0, glon = 0;
+    if (g_ui_ready) {
+        ui_gforce_get(&glat, &glon);
+    }
+    put16(b + 42, clamp_i(glat * 100, -32768, 32767));
+    put16(b + 44, clamp_i(glon * 100, -32768, 32767));
+    put16(b + 46, clamp_i(g_gps.speed_kmh * 10, 0, 65535));
+    put16(b + 48, clamp_i(g_gps.course * 10, 0, 3600));
+    b[50] = (uint8_t)clamp_i(g_gps.sats, 0, 255);
+    b[51] = 0;
+    put32(b + 52, (int32_t)(g_gps.lat * 1e7));
+    put32(b + 56, (int32_t)(g_gps.lon * 1e7));
+    put16(b + 60, clamp_i(g_gps.alt_m, -32768, 32767));
+    put16(b + 62, clamp_i(v->torque_nm > 0 ? v->torque_nm * v->rpm / 9549.0f * 1.35962f : 0, 0, 65535));
+    uint32_t pts = 0, km = 0, med = 0;
+    if (g_ui_ready) {
+        ui_ghost_stats(&pts, &km, &med);
+    }
+    put32(b + 64, (int32_t)pts);
+    put16(b + 68, clamp_i(v->lambda_target * 1000, 0, 65535));
+    return 70;
 }
 
 static char *config_json(void)
@@ -390,7 +429,7 @@ static int chr_access(uint16_t conn_handle, uint16_t attr_handle, struct ble_gat
     if (ctxt->op == BLE_GATT_ACCESS_OP_READ_CHR) {
         switch (which) {
         case CHR_LIVE: {
-            uint8_t b[32];
+            uint8_t b[80];
             const int n = live_build(b);
             return os_mbuf_append(ctxt->om, b, n) == 0 ? 0 : BLE_ATT_ERR_INSUFFICIENT_RES;
         }
@@ -633,7 +672,7 @@ static void worker_task(void *param)
         }
 
         if (s_conn != BLE_HS_CONN_HANDLE_NONE && s_live_sub && !xfer_active()) {
-            uint8_t b[32];
+            uint8_t b[80];
             const int n = live_build(b);
             struct os_mbuf *om = ble_hs_mbuf_from_flat(b, n);
             if (om) {

@@ -52,6 +52,66 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val latestApp = MutableStateFlow<Int?>(null)
 
     private val prefs = app.getSharedPreferences("ttgauge", 0)
+
+    /* ---------- Lap timer (GPS sa zaslona) ---------- */
+    data class LapState(
+        val armed: Boolean = false,
+        val startLat: Double = 0.0,
+        val startLon: Double = 0.0,
+        val running: Boolean = false,
+        val lapStart: Long = 0,
+        val laps: List<Long> = emptyList(),
+        val best: Long = 0,
+    )
+
+    val lap = MutableStateFlow(LapState(best = prefs.getLong("lap_best", 0)))
+    private var lapInside = false
+
+    private fun distM(a1: Double, o1: Double, a2: Double, o2: Double): Double {
+        val r = 6371000.0
+        val dLat = Math.toRadians(a2 - a1)
+        val dLon = Math.toRadians(o2 - o1)
+        val h = Math.sin(dLat / 2).let { it * it } +
+            Math.cos(Math.toRadians(a1)) * Math.cos(Math.toRadians(a2)) * Math.sin(dLon / 2).let { it * it }
+        return 2 * r * Math.asin(Math.sqrt(h))
+    }
+
+    private fun lapStep(d: LiveData) {
+        val s = lap.value
+        if (!s.armed || !d.gpsFix) return
+        val inside = distM(s.startLat, s.startLon, d.lat, d.lon) < 25.0
+        val now = System.currentTimeMillis()
+        if (inside && !lapInside && (!s.running || now - s.lapStart > 15_000)) {
+            if (s.running) {
+                val t = now - s.lapStart
+                val best = if (s.best == 0L || t < s.best) t else s.best
+                prefs.edit().putLong("lap_best", best).apply()
+                lap.value = s.copy(lapStart = now, laps = listOf(t) + s.laps.take(19), best = best)
+            } else {
+                lap.value = s.copy(running = true, lapStart = now)
+            }
+        }
+        lapInside = inside
+    }
+
+    /** Start/cilj na trenutnom GPS polozaju zaslona. */
+    fun setLapStartHere(): Boolean {
+        val d = live.value ?: return false
+        if (!d.gpsFix) return false
+        lap.value = lap.value.copy(armed = true, startLat = d.lat, startLon = d.lon, running = false, laps = emptyList())
+        lapInside = true
+        return true
+    }
+
+    fun resetLaps() {
+        prefs.edit().putLong("lap_best", 0).apply()
+        lap.value = LapState()
+        lapInside = false
+    }
+
+    init {
+        viewModelScope.launch { live.collect { d -> if (d != null) lapStep(d) } }
+    }
     val aiKey = MutableStateFlow(prefs.getString("ai_key", "") ?: "")
 
     private var bootPng: ByteArray? = null
@@ -86,17 +146,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         return ble.readString(GaugeBle.SCREEN)?.let { ScreenDef.parse(it) }
     }
 
-    fun saveScreen(slot: Int, def: ScreenDef) = viewModelScope.launch {
+    fun saveScreen(slot: Int, def: ScreenDef, replaces: Int? = null) = viewModelScope.launch {
         val msg = JSONObject().put("op", "set").put("slot", slot).put("def", def.normalized().toJson()).toString()
         if (msg.toByteArray().size > 510) {
-            job.value = WorkState("Ekran", "Opis ekrana je predug, skrati natpise", error = true)
+            job.value = WorkState("Screen", "Screen description is too long, shorten the labels", error = true)
             return@launch
         }
         if (ble.writeString(GaugeBle.SCREEN, msg)) {
             delay(400)
+            if (replaces != null) {
+                // ugradeni ekran zamijeni urednim (na istom mjestu u redoslijedu)
+                val order = config.value?.order ?: emptyList()
+                val newOrder = order.map { if (it == replaces) 16 + slot else it }.distinct()
+                ble.writeString(GaugeBle.CONFIG, "{\"order\":[${newOrder.joinToString(",")}]}")
+                delay(300)
+            }
             refresh()
         } else {
-            job.value = WorkState("Ekran", "Zaslon nije primio ekran", error = true)
+            job.value = WorkState("Screen", "The gauge did not receive the screen", error = true)
         }
     }
 
@@ -115,24 +182,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun aiDesign(request: String, current: ScreenDef?): ScreenDef? {
         val key = aiKey.value
         if (key.isBlank()) {
-            job.value = WorkState("AI", "Upisi AI kljuc u Sustav -> AI pomocnik", error = true)
+            job.value = WorkState("AI", "Enter the AI key in Settings -> AI assistant", error = true)
             return null
         }
         return try {
             AiDesigner.design(key, request, current)
         } catch (e: Exception) {
-            job.value = WorkState("AI", e.message ?: "Greska", error = true)
+            job.value = WorkState("AI", e.message ?: "Error", error = true)
             null
         }
     }
 
     fun updateApp() = viewModelScope.launch {
         try {
-            job.value = WorkState("Aplikacija", "Preuzimam novu verziju...", 0f)
-            AppUpdate.downloadAndInstall(getApplication()) { p -> job.value = WorkState("Aplikacija", "Preuzimam novu verziju...", p) }
+            job.value = WorkState("App", "Downloading the new version...", 0f)
+            AppUpdate.downloadAndInstall(getApplication()) { p -> job.value = WorkState("App", "Downloading the new version...", p) }
             job.value = null
         } catch (e: Exception) {
-            job.value = WorkState("Aplikacija", e.message ?: "Greska", error = true)
+            job.value = WorkState("App", e.message ?: "Error", error = true)
         }
     }
 
@@ -179,14 +246,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Novi izgled: zaslon ga spremi i ponovno se pokrene (~4 s), aplikacija se sama ponovno spoji. */
     fun applyTheme(t: GaugeTheme) = viewModelScope.launch {
-        job.value = WorkState("Izgled", "Saljem na zaslon...", null)
+        job.value = WorkState("Look", "Sending to gauge...", null)
         val ok = ble.writeString(GaugeBle.CONFIG, JSONObject().put("theme", t.toJson()).toString())
         if (!ok) {
-            job.value = WorkState("Izgled", "Zaslon nije primio izgled", error = true)
+            job.value = WorkState("Look", "The gauge did not receive the look", error = true)
             return@launch
         }
         config.value = config.value?.copy(theme = t)
-        job.value = WorkState("Izgled", "Gotovo! Zaslon se ponovno pokrece s novim izgledom.", done = true)
+        job.value = WorkState("Look", "Done! The gauge restarts with the new look.", done = true)
     }
 
     fun loadStats() = viewModelScope.launch {
@@ -204,14 +271,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val app = getApplication<Application>()
         val dm = app.getSystemService(android.app.DownloadManager::class.java) ?: return
         val req = android.app.DownloadManager.Request(android.net.Uri.parse(MAP_URL))
-            .setTitle("TT Gauge karta Hrvatske")
-            .setDescription("ttmap-hr.bin - kopiraj u korijen SD kartice")
+            .setTitle("TT Gauge map of Croatia")
+            .setDescription("ttmap-hr.bin - copy to the root of the SD card")
             .setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
             .setDestinationInExternalPublicDir(android.os.Environment.DIRECTORY_DOWNLOADS, "ttmap-hr.bin")
         dm.enqueue(req)
         job.value = WorkState(
-            "Karta",
-            "Preuzimanje je krenulo (172 MB) - vidi obavijest. Kad zavrsi, kopiraj Preuzimanja/ttmap-hr.bin u korijen SD kartice zaslona.",
+            "Map",
+            "Download started (172 MB) - see the notification. When done, copy Downloads/ttmap-hr.bin to the root of the gauge's SD card.",
             done = true,
         )
     }
@@ -234,9 +301,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
                 )
             }
-            throw IllegalStateException("Ukljuci Lokaciju na mobitelu (Android je trazi za WiFi zaslona) i pokusaj ponovno")
+            throw IllegalStateException("Turn on Location on the phone (Android needs it for the gauge WiFi) and try again")
         }
-        job.value = WorkState(title, "Pali WiFi na zaslonu...")
+        job.value = WorkState(title, "Turning on gauge WiFi...")
         ble.command("wifi:on")
         /* cekaj da zaslon stvarno upali WiFi (do 12 s) */
         var inf: GaugeInfo? = null
@@ -245,14 +312,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             inf = ble.readString(GaugeBle.INFO)?.let { GaugeInfo.parse(it) } ?: continue
             if (inf.wifiOn || inf.wifiErr.isNotEmpty()) break
         }
-        val ok = inf ?: throw IllegalStateException("Zaslon ne odgovara preko Bluetootha")
+        val ok = inf ?: throw IllegalStateException("The gauge does not answer over Bluetooth")
         info.value = ok
         if (!ok.wifiOn) {
-            val why = ok.wifiErr.ifEmpty { "nije se upalio" }
-            throw IllegalStateException("WiFi na zaslonu: $why (RAM ${ok.heap / 1024} kB)")
+            val why = ok.wifiErr.ifEmpty { "did not start" }
+            throw IllegalStateException("Gauge WiFi: $why (RAM ${ok.heap / 1024} kB)")
         }
         delay(1_500) // mreza treba trenutak da se pojavi u eteru
-        job.value = WorkState(title, "Potvrdi spajanje na mrezu ${ok.ssid}\n(lozinka ${ok.pass})")
+        job.value = WorkState(title, "Confirm joining network ${ok.ssid}\n(password ${ok.pass})")
         try {
             return net.withGaugeWifi(ok.ssid, ok.pass) { network ->
                 delay(800)
@@ -270,12 +337,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun sendOverBle(kind: String, data: ByteArray, title: String, label: String) {
         suspend fun st(): JSONObject =
             ble.readString(GaugeBle.XFER)?.let { runCatching { JSONObject(it) }.getOrNull() }
-                ?: throw IllegalStateException("Zaslon ne odgovara")
+                ?: throw IllegalStateException("The gauge does not answer")
         ble.fastLink(true)
         try {
             delay(300)
-            if (!ble.command("xfer:$kind:${data.size}")) throw IllegalStateException("Zaslon nije primio naredbu")
-            st().let { if (it.optString("st") != "rx") throw IllegalStateException(it.optString("err").ifEmpty { "Zaslon nije spreman" }) }
+            if (!ble.command("xfer:$kind:${data.size}")) throw IllegalStateException("The gauge did not receive the command")
+            st().let { if (it.optString("st") != "rx") throw IllegalStateException(it.optString("err").ifEmpty { "The gauge is not ready" }) }
             val chunk = (ble.mtu - 3 - 4).coerceIn(20, 240)
             var off = 0
             var lastCheck = 0
@@ -290,7 +357,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     if (ble.writeNoRsp(GaugeBle.XFER, pkt)) { sent = true; break }
                     delay(50)
                 }
-                if (!sent) throw IllegalStateException("Bluetooth veza je prekinuta")
+                if (!sent) throw IllegalStateException("Bluetooth connection lost")
                 off += n
                 if (off - lastCheck >= 64 * 1024 || off == data.size) {
                     lastCheck = off
@@ -301,11 +368,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     job.value = WorkState(title, "$label  ($kbs kB/s)", off.toFloat() / data.size)
                 }
             }
-            job.value = WorkState(title, "Provjeravam...", 1f)
+            job.value = WorkState(title, "Verifying...", 1f)
             ble.command("xfer:end")
             delay(300)
             val fin = st()
-            if (fin.optString("st") != "ok") throw IllegalStateException(fin.optString("err").ifEmpty { "Provjera nije uspjela" })
+            if (fin.optString("st") != "ok") throw IllegalStateException(fin.optString("err").ifEmpty { "Verification failed" })
         } catch (e: Exception) {
             runCatching { ble.command("xfer:abort") }
             throw e
@@ -331,7 +398,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }.getOrNull()
         }
         if (bmp == null) {
-            job.value = WorkState("Slika", "Ne mogu ucitati sliku", error = true)
+            job.value = WorkState("Image", "Cannot load the image", error = true)
             return@launch
         }
         bootPreview.value = bmp
@@ -344,16 +411,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val png = bootPng ?: return@launch
         try {
             if (info.value?.xfer == true) {
-                sendOverBle("boot", png, "Boot slika", "Saljem sliku preko Bluetootha...")
-            } else viaWifi("Boot slika") { network, ip ->
+                sendOverBle("boot", png, "Boot image", "Sending image over Bluetooth...")
+            } else viaWifi("Boot image") { network, ip ->
                 net.post(network, ip, "/boot", png, "image/png") { p ->
-                    job.value = WorkState("Boot slika", "Saljem sliku...", p)
+                    job.value = WorkState("Boot image", "Sending image...", p)
                 }
             }
-            job.value = WorkState("Boot slika", "Gotovo! Slika ce se prikazati pri sljedecem paljenju zaslona.", done = true)
+            job.value = WorkState("Boot image", "Done! The image shows on the next start of the gauge.", done = true)
             refresh()
         } catch (e: Exception) {
-            job.value = WorkState("Boot slika", e.message ?: "Greska", error = true)
+            job.value = WorkState("Boot image", e.message ?: "Error", error = true)
         }
     }
 
@@ -361,11 +428,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         try {
             if (info.value?.xfer == true) {
                 ble.command("boot:del")
-            } else viaWifi("Originalni logo") { network, ip -> net.delete(network, ip, "/boot") }
-            job.value = WorkState("Originalni logo", "Vracena je animacija paljenja.", done = true)
+            } else viaWifi("Ignition animation") { network, ip -> net.delete(network, ip, "/boot") }
+            job.value = WorkState("Ignition animation", "The ignition animation is back.", done = true)
             refresh()
         } catch (e: Exception) {
-            job.value = WorkState("Originalni logo", e.message ?: "Greska", error = true)
+            job.value = WorkState("Ignition animation", e.message ?: "Error", error = true)
         }
     }
 
@@ -373,22 +440,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun updateFirmware() = viewModelScope.launch {
         val rel = latestFw.value ?: FirmwareRepo.latest() ?: run {
-            job.value = WorkState("Nadogradnja", "Ne mogu dohvatiti novu verziju s interneta", error = true)
+            job.value = WorkState("Update", "Cannot get the new version from the internet", error = true)
             return@launch
         }
         try {
-            job.value = WorkState("Nadogradnja", "Preuzimam ${rel.version}...", 0f)
-            val bin = FirmwareRepo.download(rel.binUrl) { p -> job.value = WorkState("Nadogradnja", "Preuzimam ${rel.version}...", p) }
+            job.value = WorkState("Update", "Downloading ${rel.version}...", 0f)
+            val bin = FirmwareRepo.download(rel.binUrl) { p -> job.value = WorkState("Update", "Downloading ${rel.version}...", p) }
             if (info.value?.xfer == true) {
-                sendOverBle("fw", bin, "Nadogradnja", "Saljem preko Bluetootha...")
-            } else viaWifi("Nadogradnja") { network, ip ->
+                sendOverBle("fw", bin, "Update", "Sending over Bluetooth...")
+            } else viaWifi("Update") { network, ip ->
                 net.post(network, ip, "/ota", bin, "application/octet-stream") { p ->
-                    job.value = WorkState("Nadogradnja", "Saljem na zaslon...", p)
+                    job.value = WorkState("Update", "Sending to gauge...", p)
                 }
             }
-            job.value = WorkState("Nadogradnja", "Gotovo! Zaslon se ponovno pokrece s verzijom ${rel.version}.", done = true)
+            job.value = WorkState("Update", "Done! The gauge restarts with version ${rel.version}.", done = true)
         } catch (e: Exception) {
-            job.value = WorkState("Nadogradnja", e.message ?: "Greska", error = true)
+            job.value = WorkState("Update", e.message ?: "Error", error = true)
         }
     }
 

@@ -17,26 +17,26 @@ private val SHORT = mapOf(
 )
 
 val SOURCES = listOf(
-    Source("rpm", "Okretaji", "RPM", 0f, 7000f, 6500f, 0),
-    Source("speed", "Brzina", "KM/H", 0f, 250f, 0f, 0),
-    Source("gear", "Stupanj prijenosa", "GEAR", 0f, 6f, 0f, 0),
-    Source("water", "Temperatura vode", "°C", 50f, 130f, 110f, 0),
-    Source("oil", "Temperatura ulja", "°C", 50f, 150f, 125f, 0),
-    Source("intake", "Temperatura usisa", "°C", -20f, 80f, 60f, 0),
-    Source("map", "Tlak usisne grane", "KPA", 20f, 105f, 0f, 0),
-    Source("vac", "Podtlak", "BAR", -0.8f, 0f, 0f, 2),
-    Source("load", "Opterecenje motora", "%", 0f, 100f, 0f, 0),
-    Source("thr", "Zaklopka", "%", 0f, 100f, 0f, 0),
-    Source("pedal", "Papucica gasa", "%", 0f, 100f, 0f, 0),
-    Source("ign", "Paljenje", "°", -10f, 45f, 0f, 1),
-    Source("maf", "Protok zraka", "G/S", 0f, 250f, 0f, 0),
-    Source("batt", "Napon akumulatora", "V", 10f, 15f, 0f, 1),
+    Source("rpm", "RPM", "RPM", 0f, 7000f, 6500f, 0),
+    Source("speed", "Speed", "KM/H", 0f, 250f, 0f, 0),
+    Source("gear", "Gear", "GEAR", 0f, 6f, 0f, 0),
+    Source("water", "Coolant temperature", "°C", 50f, 130f, 110f, 0),
+    Source("oil", "Oil temperature", "°C", 50f, 150f, 125f, 0),
+    Source("intake", "Intake temperature", "°C", -20f, 80f, 60f, 0),
+    Source("map", "Manifold pressure", "KPA", 20f, 105f, 0f, 0),
+    Source("vac", "Vacuum", "BAR", -0.8f, 0f, 0f, 2),
+    Source("load", "Engine load", "%", 0f, 100f, 0f, 0),
+    Source("thr", "Throttle", "%", 0f, 100f, 0f, 0),
+    Source("pedal", "Accelerator pedal", "%", 0f, 100f, 0f, 0),
+    Source("ign", "Ignition", "°", -10f, 45f, 0f, 1),
+    Source("maf", "Air flow", "G/S", 0f, 250f, 0f, 0),
+    Source("batt", "Battery voltage", "V", 10f, 15f, 0f, 1),
     Source("lambda", "Lambda", "", 0.7f, 1.3f, 0f, 2),
     Source("afr", "AFR", "AFR", 10f, 18f, 0f, 1),
-    Source("stft", "Kratka korekcija goriva", "%", -25f, 25f, 0f, 1),
-    Source("ltft", "Duga korekcija goriva", "%", -25f, 25f, 0f, 1),
-    Source("torque", "Moment (procjena)", "NM", 0f, 350f, 0f, 0),
-    Source("power", "Snaga (procjena)", "KS", 0f, 280f, 0f, 0),
+    Source("stft", "Short term fuel trim", "%", -25f, 25f, 0f, 1),
+    Source("ltft", "Long term fuel trim", "%", -25f, 25f, 0f, 1),
+    Source("torque", "Torque (estimate)", "NM", 0f, 350f, 0f, 0),
+    Source("power", "Power (estimate)", "KS", 0f, 280f, 0f, 0),
 )
 
 fun sourceOf(key: String) = SOURCES.firstOrNull { it.key == key } ?: SOURCES[0]
@@ -45,10 +45,10 @@ fun sourceOf(key: String) = SOURCES.firstOrNull { it.key == key } ?: SOURCES[0]
 data class Template(val key: String, val label: String, val widgets: Int, val desc: String)
 
 val TEMPLATES = listOf(
-    Template("gauge", "Luk", 3, "Segmentirani luk s velikom vrijednoscu i dva podatka ispod"),
-    Template("number", "Velika brojka", 3, "Jedna velika vrijednost i dva podatka ispod"),
-    Template("quad", "4 podatka", 4, "Cetiri podatka u mrezi 2 x 2"),
-    Template("bars", "Trake", 3, "Tri vodoravne trake s vrijednostima"),
+    Template("gauge", "Arc", 3, "Segmented arc with a big value and two values below"),
+    Template("number", "Big number", 3, "One big value and two values below"),
+    Template("quad", "4 values", 4, "Four values in a 2 x 2 grid"),
+    Template("bars", "Bars", 3, "Three horizontal bars with values"),
 )
 
 /** Nazivi ikona redom kako ih firmware broji (0-18). */
@@ -84,7 +84,7 @@ data class Widget(
 }
 
 data class ScreenDef(
-    val title: String = "MOJ EKRAN",
+    val title: String = "MY SCREEN",
     val icon: Int = 0,
     val template: String = "gauge",
     val widgets: List<Widget> = listOf(
@@ -113,7 +113,7 @@ data class ScreenDef(
             if (!o.has("tp") && !o.has("w")) return@runCatching null
             val a = o.optJSONArray("w") ?: JSONArray()
             ScreenDef(
-                title = o.optString("t", "MOJ EKRAN"),
+                title = o.optString("t", "MY SCREEN"),
                 icon = o.optInt("ic", 0),
                 template = o.optString("tp", "gauge"),
                 widgets = List(a.length()) { Widget.parse(a.getJSONObject(it)) },
@@ -139,6 +139,28 @@ fun LiveData.valueOf(key: String): Float? = when (key) {
     "lambda" -> lambda
     "afr" -> lambda * 14.7f
     "torque" -> torqueNm.toFloat()
-    "power" -> torqueNm * rpm / 7023.5f
+    "power" -> if (ext) powerKs.toFloat() else torqueNm * rpm / 7023.5f
+    "pedal" -> pedalPct.toFloat()
+    "maf" -> mafGs
+    "stft" -> stft
+    "ltft" -> ltft
     else -> null
+}
+
+
+/** Polazna tocka za uredivanje ugradenog ekrana: isti podaci u urednom predlosku.
+ *  Spremljena verzija zauzme mjesto ugradenog ekrana (ugradeni se moze vratiti u Screens). */
+fun builtinAsCustom(id: Int): ScreenDef {
+    fun w(k: String) = Widget.fromSource(sourceOf(k))
+    return when (id) {
+        1 -> ScreenDef("ENGINE", 0, "gauge", listOf(w("rpm"), w("speed"), w("water")))
+        2 -> ScreenDef("TEMPS", 1, "number", listOf(w("oil"), w("water"), w("intake")))
+        3 -> ScreenDef("INTAKE", 16, "gauge", listOf(w("map"), w("load"), w("thr")))
+        4 -> ScreenDef("LIVE DATA", 17, "quad", listOf(w("torque"), w("ign"), w("maf"), w("batt")))
+        5 -> ScreenDef("FUEL", 18, "number", listOf(w("lambda"), w("stft"), w("ltft")))
+        6 -> ScreenDef("KNOCK", 10, "number", listOf(w("ign"), w("rpm"), w("load")))
+        14 -> ScreenDef("EXHAUST", 10, "number", listOf(w("afr"), w("lambda"), w("intake")))
+        else -> ScreenDef(PAGE_LABELS_HR.getOrElse(id) { "SCREEN" }.uppercase().take(14), 0, "gauge",
+            listOf(w("rpm"), w("speed"), w("oil")))
+    }
 }

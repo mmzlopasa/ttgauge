@@ -232,6 +232,12 @@ static void gforce_update(lv_timer_t *t)
     lv_label_set_text_fmt(s_peak_lbl, "#%06lX ACC# %s     #%06lX BRK# %s     #%06lX COR# %s", (unsigned long)UI_BLUE, b1, (unsigned long)UI_BLUE, b2, (unsigned long)UI_BLUE, b3);
 }
 
+void ui_gforce_get(float *lat, float *lon)
+{
+    *lat = s_lat;
+    *lon = s_lon;
+}
+
 lv_obj_t *ui_gforce_create(void)
 {
     lv_obj_t *scr = ui_screen();

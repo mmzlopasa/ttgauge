@@ -86,3 +86,24 @@ Bez WiFi-ja (WiFi treba ~45 kB interne RAM koje nema dok rade zaslon i Bluetooth
 5. CMD `xfer:abort` prekida; CMD `boot:del` brise boot sliku
 
 INFO sadrzi `"xfer":1` ako firmware ovo podrzava.
+
+## LIVE prosirenje (bajtovi 26-69, firmware 1.0.x+)
+
+| bajt | tip | podatak |
+|---|---|---|
+| 26 | u8 | papucica % |
+| 27 | u8 | bit0 GPS modul, bit1 GPS fix, bit2 potez u tijeku |
+| 28 / 30 | i16 x10 | STFT / LTFT % |
+| 32 | u16 x10 | MAF g/s |
+| 34 | i16 | katalizator C |
+| 36-41 | i8 x10 | povuceno paljenje po cilindru |
+| 42 / 44 | i16 x100 | bocni / uzduzni g |
+| 46 / 48 | u16 x10 | GPS brzina km/h / smjer |
+| 50 | u8 | sateliti |
+| 52 / 56 | i32 x1e7 | sirina / duzina |
+| 60 | i16 | visina m |
+| 62 | u16 | snaga KS (procjena) |
+| 64 | u32 | Ghost bodovi |
+| 68 | u16 x1000 | ciljana lambda |
+
+STATS `7a1f0008-…` (citanje): top pulls, 0-100 / 100-200 rekordi, Ghost (JSON).

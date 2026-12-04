@@ -128,12 +128,12 @@ fun GaugeApp(vm: MainViewModel) {
         val conn by vm.conn.collectAsState()
         val job by vm.job.collectAsState()
         var tab by remember { mutableIntStateOf(0) }
-        var editing by remember { mutableStateOf<Pair<Int, ScreenDef>?>(null) }
+        var editing by remember { mutableStateOf<Triple<Int, ScreenDef, Int?>?>(null) }
         var settings by remember { mutableStateOf(false) }
 
         val ed = editing
         if (ed != null) {
-            EditorScreen(vm, ed.first, ed.second) { editing = null }
+            EditorScreen(vm, ed.first, ed.second, ed.third) { editing = null }
         } else if (settings) {
             androidx.activity.compose.BackHandler { settings = false }
             Scaffold(containerColor = Bg, topBar = { Header(conn, back = { settings = false }) }) { pad ->
@@ -147,11 +147,11 @@ fun GaugeApp(vm: MainViewModel) {
             bottomBar = {
                 NavigationBar(containerColor = Panel) {
                     val items = listOf(
-                        "Uzivo" to Icons.Filled.Speed,
-                        "Ekrani" to Icons.Filled.ViewCarousel,
-                        "Izgled" to Icons.Filled.Palette,
-                        "Auto" to Icons.Filled.DirectionsCar,
-                        "Povijest" to Icons.Filled.History,
+                        "Live" to Icons.Filled.Speed,
+                        "Screens" to Icons.Filled.ViewCarousel,
+                        "Look" to Icons.Filled.Palette,
+                        "Car" to Icons.Filled.DirectionsCar,
+                        "History" to Icons.Filled.History,
                     )
                     items.forEachIndexed { i, (label, icon) ->
                         NavigationBarItem(
@@ -176,8 +176,8 @@ fun GaugeApp(vm: MainViewModel) {
                     ConnectCard(conn) { vm.start() }
                 } else {
                     when (tab) {
-                        0 -> LiveTab(vm)
-                        1 -> PagesTab(vm) { slot, def -> editing = slot to def }
+                        0 -> LiveDashboard(vm)
+                        1 -> PagesTab(vm) { slot, def, rep -> editing = Triple(slot, def, rep) }
                         2 -> LookTab(vm)
                         3 -> CarTab(vm)
                         else -> HistoryTab(vm)
@@ -197,18 +197,18 @@ private fun Header(conn: ConnState, onSettings: (() -> Unit)? = null, back: (() 
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (back != null) {
-            IconButton(onClick = back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Natrag", tint = TextC) }
-            Text("Postavke", color = TextC, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            IconButton(onClick = back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = TextC) }
+            Text("Settings", color = TextC, fontSize = 22.sp, fontWeight = FontWeight.Bold)
         } else {
             Text("TT Gauge", color = TextC, fontSize = 24.sp, fontWeight = FontWeight.Bold)
         }
         Spacer(Modifier.weight(1f))
         val (txt, col) = when (conn) {
-            ConnState.READY -> "Spojeno" to Blue
-            ConnState.SCANNING -> "Trazim..." to Sub
-            ConnState.CONNECTING -> "Spajam..." to Sub
-            ConnState.ERROR -> "Nije pronaden" to Red
-            ConnState.IDLE -> "Nije spojeno" to Sub
+            ConnState.READY -> "Connected" to Blue
+            ConnState.SCANNING -> "Searching..." to Sub
+            ConnState.CONNECTING -> "Connecting..." to Sub
+            ConnState.ERROR -> "Not found" to Red
+            ConnState.IDLE -> "Not connected" to Sub
         }
         Row(
             Modifier.clip(RoundedCornerShape(50)).border(1.dp, col, RoundedCornerShape(50))
@@ -220,7 +220,7 @@ private fun Header(conn: ConnState, onSettings: (() -> Unit)? = null, back: (() 
             Text(txt, color = col, fontSize = 13.sp)
         }
         if (onSettings != null) {
-            IconButton(onClick = onSettings) { Icon(Icons.Filled.Settings, "Postavke", tint = TextC) }
+            IconButton(onClick = onSettings) { Icon(Icons.Filled.Settings, "Settings", tint = TextC) }
         }
     }
 }
@@ -250,20 +250,20 @@ private fun ConnectCard(conn: ConnState, onRetry: () -> Unit) {
         Spacer(Modifier.height(28.dp))
         Text(
             when (conn) {
-                ConnState.SCANNING -> "Trazim zaslon u blizini..."
-                ConnState.CONNECTING -> "Spajam se na zaslon..."
-                ConnState.ERROR -> "Zaslon nije pronaden"
-                else -> "Nije spojeno"
+                ConnState.SCANNING -> "Looking for the gauge nearby..."
+                ConnState.CONNECTING -> "Connecting to the gauge..."
+                ConnState.ERROR -> "Gauge not found"
+                else -> "Not connected"
             },
             color = TextC, fontSize = 20.sp, fontWeight = FontWeight.SemiBold,
         )
         Spacer(Modifier.height(8.dp))
         Text(
-            "Ukljuci Bluetooth na mobitelu i drzi ga blizu zaslona. Spajanje je automatsko.",
+            "Turn on Bluetooth and keep the phone close to the gauge. It connects automatically.",
             color = Sub, textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(20.dp))
-        Button(onClick = onRetry, colors = ButtonDefaults.buttonColors(containerColor = Blue)) { Text("Pokusaj ponovno") }
+        Button(onClick = onRetry, colors = ButtonDefaults.buttonColors(containerColor = Blue)) { Text("Try again") }
     }
 }
 
@@ -324,16 +324,16 @@ private fun LiveTab(vm: MainViewModel) {
             }
         }
         if (d.demo) {
-            Text("Demo voznja (jos nema podataka iz auta)", color = Sub, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+            Text("Demo drive (no data from the car yet)", color = Sub, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
         }
         Spacer(Modifier.height(10.dp))
         val cfgP by vm.config.collectAsState()
         val customsP by vm.customs.collectAsState()
-        Text("Ekran na zaslonu", color = Sub, fontSize = 12.sp, letterSpacing = 1.sp)
+        Text("Screen on the gauge", color = Sub, fontSize = 12.sp, letterSpacing = 1.sp)
         Spacer(Modifier.height(6.dp))
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             (cfgP?.order ?: emptyList()).forEach { id ->
-                val name = if (id < 16) PAGE_LABELS_HR.getOrElse(id) { "Ekran $id" } else (customsP[id - 16] ?: "Vlastiti")
+                val name = if (id < 16) PAGE_LABELS_HR.getOrElse(id) { "Screen $id" } else (customsP[id - 16] ?: "Custom")
                 val sel = d.page == id
                 Text(
                     name, color = if (sel) Color.White else Sub, fontSize = 14.sp,
@@ -345,18 +345,18 @@ private fun LiveTab(vm: MainViewModel) {
         }
         Spacer(Modifier.height(12.dp))
         val stats = listOf(
-            "Brzina" to "${d.speedKmh.roundToInt()} km/h",
-            "Voda" to "${d.coolantC.roundToInt()} °C",
-            "Ulje" to "${d.oilC.roundToInt()} °C",
-            "Usis" to "${d.intakeC.roundToInt()} °C",
-            "Podtlak" to "${f2((d.mapKpa - 100f) / 100f)} bar",
-            "Opterecenje" to "${d.loadPct} %",
-            "Zaklopka" to "${d.throttlePct} %",
+            "Speed" to "${d.speedKmh.roundToInt()} km/h",
+            "Water" to "${d.coolantC.roundToInt()} °C",
+            "Oil" to "${d.oilC.roundToInt()} °C",
+            "Intake" to "${d.intakeC.roundToInt()} °C",
+            "Vacuum" to "${f2((d.mapKpa - 100f) / 100f)} bar",
+            "Load" to "${d.loadPct} %",
+            "Throttle" to "${d.throttlePct} %",
             "Lambda" to f2(d.lambda),
-            "Paljenje" to "${f1(d.ignDeg)}°",
-            "Moment" to "${d.torqueNm} Nm",
-            "Akumulator" to "${f1(d.batteryV)} V",
-            "Svjetlina" to "${d.brightness} %",
+            "Ignition" to "${f1(d.ignDeg)}°",
+            "Torque" to "${d.torqueNm} Nm",
+            "Battery" to "${f1(d.batteryV)} V",
+            "Brightness" to "${d.brightness} %",
         )
         stats.chunked(2).forEach { row ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -378,14 +378,14 @@ private fun LiveTab(vm: MainViewModel) {
 /* ---------------- Ekrani ---------------- */
 
 @Composable
-private fun PagesTab(vm: MainViewModel, onEdit: (Int, ScreenDef) -> Unit) {
+private fun PagesTab(vm: MainViewModel, onEdit: (Int, ScreenDef, Int?) -> Unit) {
     val cfg by vm.config.collectAsState()
     val live by vm.live.collectAsState()
     val customs by vm.customs.collectAsState()
     val scope = rememberCoroutineScope()
     val c = cfg ?: GaugeConfig()
     val allIds = PAGE_LABELS_HR.indices.toList() + customs.keys.sorted().map { 16 + it }
-    fun nameOf(id: Int) = if (id < 16) PAGE_LABELS_HR.getOrElse(id) { "Ekran $id" } else (customs[id - 16] ?: "Vlastiti ekran")
+    fun nameOf(id: Int) = if (id < 16) PAGE_LABELS_HR.getOrElse(id) { "Screen $id" } else (customs[id - 16] ?: "Custom screen")
 
     var order by remember(cfg, customs) { mutableStateOf(c.order.filter { it in allIds }) }
     var hidden by remember(cfg, customs) { mutableStateOf(allIds.filter { it !in c.order }) }
@@ -393,21 +393,21 @@ private fun PagesTab(vm: MainViewModel, onEdit: (Int, ScreenDef) -> Unit) {
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         Card {
-            SectionTitle("Ekrani")
+            SectionTitle("Screens")
             Button(
                 onClick = {
                     val slot = vm.freeSlot()
-                    if (slot != null) onEdit(slot, ScreenDef())
+                    if (slot != null) onEdit(slot, ScreenDef(), null)
                 },
                 enabled = vm.freeSlot() != null,
                 colors = ButtonDefaults.buttonColors(containerColor = Blue), modifier = Modifier.fillMaxWidth(),
             ) {
                 Icon(Icons.Filled.Add, null)
                 Spacer(Modifier.width(6.dp))
-                Text("Novi ekran")
+                Text("New screen")
             }
             Spacer(Modifier.height(10.dp))
-            Text("Strelicama mijenjas redoslijed, prekidacem skrivas ekran. Oko prikazuje ekran odmah.", color = Sub, fontSize = 12.sp)
+            Text("Arrows change the order, the switch hides a screen, the eye shows it on the gauge right away. The pencil edits a screen: an edited built-in screen takes its place.", color = Sub, fontSize = 12.sp)
             Spacer(Modifier.height(10.dp))
             val all = order + hidden
             all.forEach { id ->
@@ -437,33 +437,38 @@ private fun PagesTab(vm: MainViewModel, onEdit: (Int, ScreenDef) -> Unit) {
                         nameOf(id),
                         color = if (visible) TextC else Sub, modifier = Modifier.weight(1f),
                     )
+                    if (id < 16) {
+                        val free = vm.freeSlot()
+                        IconButton(
+                            onClick = { if (free != null) onEdit(free, hr.scyde.ttgauge.builtinAsCustom(id), id) },
+                            enabled = free != null,
+                        ) { Icon(Icons.Filled.Edit, "Edit", tint = if (free != null) BlueLight else Edge) }
+                    }
                     if (id >= 16) {
                         IconButton(onClick = {
-                            scope.launch { vm.loadScreen(id - 16)?.let { onEdit(id - 16, it) } }
-                        }) { Icon(Icons.Filled.Edit, "Uredi", tint = BlueLight) }
-                        IconButton(onClick = { vm.deleteScreen(id - 16) }) { Icon(Icons.Filled.Delete, "Obrisi", tint = Red) }
+                            scope.launch { vm.loadScreen(id - 16)?.let { onEdit(id - 16, it, null) } }
+                        }) { Icon(Icons.Filled.Edit, "Edit", tint = BlueLight) }
+                        IconButton(onClick = { vm.deleteScreen(id - 16) }) { Icon(Icons.Filled.Delete, "Delete", tint = Red) }
                     }
                     IconButton(onClick = { vm.showPage(id) }, enabled = visible) {
-                        Icon(Icons.Filled.Visibility, "Prikazi", tint = if (visible) BlueLight else Edge)
+                        Icon(Icons.Filled.Visibility, "Show", tint = if (visible) BlueLight else Edge)
                     }
                     IconButton(
                         onClick = { order = order.toMutableList().also { it.add(idx - 1, it.removeAt(idx)) } },
                         enabled = visible && idx > 0,
-                    ) { Icon(Icons.Filled.ArrowUpward, "Gore", tint = if (visible && idx > 0) TextC else Edge) }
+                    ) { Icon(Icons.Filled.ArrowUpward, "Up", tint = if (visible && idx > 0) TextC else Edge) }
                     IconButton(
                         onClick = { order = order.toMutableList().also { it.add(idx + 1, it.removeAt(idx)) } },
                         enabled = visible && idx < order.size - 1,
-                    ) { Icon(Icons.Filled.ArrowDownward, "Dolje", tint = if (visible && idx < order.size - 1) TextC else Edge) }
+                    ) { Icon(Icons.Filled.ArrowDownward, "Down", tint = if (visible && idx < order.size - 1) TextC else Edge) }
                 }
             }
             Spacer(Modifier.height(10.dp))
             Button(
                 onClick = { vm.saveOrder(order) }, enabled = dirty,
                 colors = ButtonDefaults.buttonColors(containerColor = Blue), modifier = Modifier.fillMaxWidth(),
-            ) { Text("Spremi redoslijed") }
+            ) { Text("Save order") }
         }
-        Spacer(Modifier.height(14.dp))
-        BootCard(vm)
     }
 }
 
@@ -478,9 +483,9 @@ private fun BootCard(vm: MainViewModel) {
     }
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Card {
-            SectionTitle("Slika pri paljenju")
+            SectionTitle("Boot image")
             Text(
-                "Odaberi sliku iz galerije. Aplikacija je izreze na krug kakav je zaslon i posalje je preko Bluetootha.",
+                "Pick an image from the gallery. The app crops it to the round screen and sends it over Bluetooth.",
                 color = Sub, fontSize = 13.sp,
             )
             Spacer(Modifier.height(16.dp))
@@ -493,23 +498,23 @@ private fun BootCard(vm: MainViewModel) {
                 if (bmp != null) {
                     Image(bmp.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                 } else {
-                    Text(if (info?.bootCustom == true) "Vlastita slika\nje postavljena" else "Animacija paljenja\n(TT)", color = Sub, textAlign = TextAlign.Center)
+                    Text(if (info?.bootCustom == true) "Custom image\nis set" else "Ignition animation\n(TT)", color = Sub, textAlign = TextAlign.Center)
                 }
             }
             Spacer(Modifier.height(16.dp))
             OutlinedButton(
                 onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                 modifier = Modifier.fillMaxWidth(),
-            ) { Text("Odaberi sliku") }
+            ) { Text("Pick image") }
             Spacer(Modifier.height(8.dp))
             Button(
                 onClick = { vm.uploadBootImage() }, enabled = preview != null,
                 colors = ButtonDefaults.buttonColors(containerColor = Blue), modifier = Modifier.fillMaxWidth(),
-            ) { Text("Posalji na zaslon") }
+            ) { Text("Send to gauge") }
             if (info?.bootCustom == true) {
                 Spacer(Modifier.height(8.dp))
                 TextButton(onClick = { vm.restoreBootLogo() }, modifier = Modifier.fillMaxWidth()) {
-                    Text("Vrati animaciju paljenja", color = Sub)
+                    Text("Restore ignition animation", color = Sub)
                 }
             }
         }
@@ -528,8 +533,10 @@ private fun SystemTab(vm: MainViewModel) {
     val newer = latest?.version?.let { it != current && it != "?" } == true
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+        BootCard(vm)
+        Spacer(Modifier.height(14.dp))
         Card {
-            SectionTitle("Firmware zaslona")
+            SectionTitle("Gauge firmware")
             Row {
                 Column(Modifier.weight(1f)) {
                     Text("NA ZASLONU", color = Sub, fontSize = 11.sp)
@@ -545,65 +552,65 @@ private fun SystemTab(vm: MainViewModel) {
                 onClick = { vm.updateFirmware() }, enabled = latest != null,
                 colors = ButtonDefaults.buttonColors(containerColor = if (newer) Blue else Edge),
                 modifier = Modifier.fillMaxWidth(),
-            ) { Text(if (newer) "Nadogradi zaslon" else "Ponovno instaliraj") }
-            Text("Nadogradnja ide preko Bluetootha (bez WiFija) i traje 1-2 minute. Drzi mobitel blizu zaslona.", color = Sub, fontSize = 12.sp)
+            ) { Text(if (newer) "Update gauge" else "Reinstall") }
+            Text("Updates go over Bluetooth (no WiFi) and take 1-2 minutes. Keep the phone close to the gauge.", color = Sub, fontSize = 12.sp)
         }
         Spacer(Modifier.height(14.dp))
         Card {
-            SectionTitle("Postavke")
-            OutlinedButton(onClick = { vm.syncTimeNow() }, modifier = Modifier.fillMaxWidth()) { Text("Postavi vrijeme s mobitela") }
+            SectionTitle("Settings")
+            OutlinedButton(onClick = { vm.syncTimeNow() }, modifier = Modifier.fillMaxWidth()) { Text("Set time from phone") }
             Spacer(Modifier.height(8.dp))
-            OutlinedButton(onClick = { vm.reboot() }, modifier = Modifier.fillMaxWidth()) { Text("Ponovno pokreni zaslon") }
+            OutlinedButton(onClick = { vm.reboot() }, modifier = Modifier.fillMaxWidth()) { Text("Restart gauge") }
         }
         Spacer(Modifier.height(14.dp))
         Card {
-            SectionTitle("Karta Hrvatske")
+            SectionTitle("Map of Croatia")
             Text(
-                "Jedna datoteka (172 MB, OpenStreetMap). Preuzmi je, pa kopiraj ttmap-hr.bin iz Preuzimanja u korijen SD kartice zaslona (citac kartica ili OTG).",
+                "One file (172 MB, OpenStreetMap). Download it, then copy ttmap-hr.bin from Downloads to the root of the gauge's SD card (card reader or OTG).",
                 color = Sub, fontSize = 12.sp,
             )
             Spacer(Modifier.height(8.dp))
             Button(
                 onClick = { vm.downloadMap() },
                 colors = ButtonDefaults.buttonColors(containerColor = Blue), modifier = Modifier.fillMaxWidth(),
-            ) { Text("Preuzmi kartu") }
+            ) { Text("Download map") }
             Text("Karta: \u00A9 OpenStreetMap contributors (ODbL)", color = Edge, fontSize = 11.sp)
         }
         Spacer(Modifier.height(14.dp))
         val aiKey by vm.aiKey.collectAsState()
         var keyText by remember(aiKey) { mutableStateOf(aiKey) }
         Card {
-            SectionTitle("AI pomocnik")
+            SectionTitle("AI assistant")
             Text(
-                "AI slaze ekrane prema tvom opisu. Treba mu Anthropic API kljuc (console.anthropic.com -> API Keys). Kljuc ostaje samo na ovom mobitelu.",
+                "AI builds screens from your description. It needs an Anthropic API key (console.anthropic.com -> API Keys). The key stays on this phone only.",
                 color = Sub, fontSize = 12.sp,
             )
             Spacer(Modifier.height(8.dp))
             OutlinedTextField(
                 value = keyText, onValueChange = { keyText = it }, singleLine = true,
-                label = { Text("API kljuc (sk-ant-...)") }, modifier = Modifier.fillMaxWidth(),
+                label = { Text("API key (sk-ant-...)") }, modifier = Modifier.fillMaxWidth(),
             )
             Spacer(Modifier.height(8.dp))
             Button(
                 onClick = { vm.setAiKey(keyText) }, enabled = keyText != aiKey,
                 colors = ButtonDefaults.buttonColors(containerColor = Blue), modifier = Modifier.fillMaxWidth(),
-            ) { Text(if (aiKey.isBlank()) "Spremi kljuc" else "Promijeni kljuc") }
+            ) { Text(if (aiKey.isBlank()) "Save key" else "Change key") }
         }
         Spacer(Modifier.height(14.dp))
         val latestApp by vm.latestApp.collectAsState()
         val myBuild = hr.scyde.ttgauge.BuildConfig.VERSION_CODE
         Card {
-            SectionTitle("Aplikacija")
-            Text("Verzija ${hr.scyde.ttgauge.BuildConfig.VERSION_NAME}", color = TextC)
+            SectionTitle("App")
+            Text("Version ${hr.scyde.ttgauge.BuildConfig.VERSION_NAME}", color = TextC)
             if ((latestApp ?: 0) > myBuild) {
-                Text("Dostupna je nova verzija 1.0.${latestApp}", color = BlueLight, fontSize = 13.sp)
+                Text("New version 1.0.${latestApp} is available", color = BlueLight, fontSize = 13.sp)
                 Spacer(Modifier.height(8.dp))
                 Button(
                     onClick = { vm.updateApp() },
                     colors = ButtonDefaults.buttonColors(containerColor = Blue), modifier = Modifier.fillMaxWidth(),
-                ) { Text("Nadogradi aplikaciju") }
+                ) { Text("Update app") }
             } else {
-                Text("Imas najnoviju verziju.", color = Sub, fontSize = 13.sp)
+                Text("You have the latest version.", color = Sub, fontSize = 13.sp)
             }
         }
         Spacer(Modifier.height(14.dp))
@@ -635,7 +642,7 @@ private fun JobDialog(j: WorkState, onClose: () -> Unit) {
             }
         },
         confirmButton = {
-            if (j.done || j.error) TextButton(onClick = onClose) { Text("U redu", color = Blue) }
+            if (j.done || j.error) TextButton(onClick = onClose) { Text("OK", color = Blue) }
         },
     )
 }

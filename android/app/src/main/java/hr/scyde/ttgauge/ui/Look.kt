@@ -68,7 +68,7 @@ private fun mix(a: Color, b: Color, t: Float) = Color(
 
 /** Dio zaslona koji se moze dodirnuti i urediti. */
 private enum class Part(val label: String) {
-    RING("Prsten (skala)"), WARN("Crvena zona"), VALUE("Broj i tekst"), TITLE("Naslov i ikone"), DEEP("Kraj skale"), START("Pocetak skale")
+    RING("Ring (scale)"), WARN("Red zone"), VALUE("Number and text"), TITLE("Title and icons"), DEEP("Scale end"), START("Scale start")
 }
 
 /** Isti izgled kao na zaslonu: segmentirani luk s prijelazom boja, crvena zona, broj, naslov, stupanj. */
@@ -210,16 +210,16 @@ fun ColorPickerDialog(title: String, start: Int, onDone: (Int) -> Unit, onCancel
                     }
                     Spacer(Modifier.height(8.dp))
                 }
-                Text("Nijansa", color = Sub, fontSize = 12.sp)
+                Text("Hue", color = Sub, fontSize = 12.sp)
                 Slider(h, { h = it }, valueRange = 0f..360f, colors = SliderDefaults.colors(thumbColor = rgb(cur), activeTrackColor = rgb(cur)))
-                Text("Zasicenost", color = Sub, fontSize = 12.sp)
+                Text("Saturation", color = Sub, fontSize = 12.sp)
                 Slider(s, { s = it }, valueRange = 0f..1f, colors = SliderDefaults.colors(thumbColor = rgb(cur), activeTrackColor = rgb(cur)))
-                Text("Svjetlina", color = Sub, fontSize = 12.sp)
+                Text("Brightness", color = Sub, fontSize = 12.sp)
                 Slider(v, { v = it }, valueRange = 0f..1f, colors = SliderDefaults.colors(thumbColor = rgb(cur), activeTrackColor = rgb(cur)))
             }
         },
-        confirmButton = { TextButton(onClick = { onDone(cur) }) { Text("U redu", color = Blue) } },
-        dismissButton = { TextButton(onClick = onCancel) { Text("Odustani", color = Sub) } },
+        confirmButton = { TextButton(onClick = { onDone(cur) }) { Text("OK", color = Blue) } },
+        dismissButton = { TextButton(onClick = onCancel) { Text("Cancel", color = Sub) } },
     )
 }
 
@@ -258,12 +258,12 @@ fun LookTab(vm: MainViewModel) {
     fun openPart(p: Part) {
         part = p
         when (p) {
-            Part.RING -> pick("Glavna boja skale", t.accent) { t = t.copy(accent = it) }
-            Part.START -> pick("Pocetak skale", t.ice) { t = t.copy(ice = it) }
-            Part.DEEP -> pick("Kraj skale", t.deep) { t = t.copy(deep = it) }
-            Part.WARN -> pick("Crvena zona i upozorenja", t.warn) { t = t.copy(warn = it) }
-            Part.VALUE -> pick("Broj i tekst", t.text) { t = t.copy(text = it) }
-            Part.TITLE -> pick("Naslov i ikone", t.accent) { t = t.copy(accent = it) }
+            Part.RING -> pick("Main scale colour", t.accent) { t = t.copy(accent = it) }
+            Part.START -> pick("Scale start", t.ice) { t = t.copy(ice = it) }
+            Part.DEEP -> pick("Scale end", t.deep) { t = t.copy(deep = it) }
+            Part.WARN -> pick("Red zone and warnings", t.warn) { t = t.copy(warn = it) }
+            Part.VALUE -> pick("Number and text", t.text) { t = t.copy(text = it) }
+            Part.TITLE -> pick("Title and icons", t.accent) { t = t.copy(accent = it) }
         }
     }
 
@@ -273,10 +273,10 @@ fun LookTab(vm: MainViewModel) {
             ThemePreview(t, frac, part, { openPart(it) }, Modifier.fillMaxWidth())
         }
         Spacer(Modifier.height(12.dp))
-        Text("Dodirni dio zaslona da ga uredis.", color = TextC, fontSize = 17.sp)
+        Text("Tap a part of the dial to edit it.", color = TextC, fontSize = 17.sp)
         Spacer(Modifier.height(14.dp))
 
-        Text("Teme", color = TextC, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+        Text("Themes", color = TextC, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(8.dp))
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             THEME_PRESETS.forEach { (name, p) ->
@@ -295,19 +295,19 @@ fun LookTab(vm: MainViewModel) {
         Spacer(Modifier.height(16.dp))
 
         Card {
-            SectionTitle("Boje")
-            EditRow("Glavna boja", "Skala, naslovi, ikone", { Swatch(t.accent) }) { openPart(Part.RING) }
-            EditRow("Pocetak skale", "Prvi segmenti", { Swatch(t.ice) }) { openPart(Part.START) }
-            EditRow("Kraj skale", "Zadnji plavi segmenti", { Swatch(t.deep) }) { openPart(Part.DEEP) }
-            EditRow("Svijetli naglasak", "Oznake, detalji", { Swatch(t.light) }) { pick("Svijetli naglasak", t.light) { t = t.copy(light = it) } }
-            EditRow("Upozorenja", "Crvena zona, SHIFT", { Swatch(t.warn) }) { openPart(Part.WARN) }
-            EditRow("Tekst", "Veliki brojevi", { Swatch(t.text) }) { openPart(Part.VALUE) }
+            SectionTitle("Colours")
+            EditRow("Main colour", "Scale, titles, icons", { Swatch(t.accent) }) { openPart(Part.RING) }
+            EditRow("Scale start", "First segments", { Swatch(t.ice) }) { openPart(Part.START) }
+            EditRow("Scale end", "Last blue segments", { Swatch(t.deep) }) { openPart(Part.DEEP) }
+            EditRow("Light accent", "Marks, details", { Swatch(t.light) }) { pick("Light accent", t.light) { t = t.copy(light = it) } }
+            EditRow("Warnings", "Red zone, SHIFT", { Swatch(t.warn) }) { openPart(Part.WARN) }
+            EditRow("Text", "Big numbers", { Swatch(t.text) }) { openPart(Part.VALUE) }
         }
         Spacer(Modifier.height(14.dp))
         Card {
-            SectionTitle("Skala")
+            SectionTitle("Scale")
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                listOf("Segmenti" to 0, "Puni luk" to 1).forEach { (n, v) ->
+                listOf("Segments" to 0, "Solid arc" to 1).forEach { (n, v) ->
                     Box(
                         Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
                             .background(if (t.ring == v) Blue.copy(alpha = 0.25f) else Color.Transparent)
@@ -319,14 +319,14 @@ fun LookTab(vm: MainViewModel) {
             }
             if (t.ring == 0) {
                 Spacer(Modifier.height(10.dp))
-                Text("Broj segmenata: ${t.segN}", color = TextC)
+                Text("Segments: ${t.segN}", color = TextC)
                 Slider(t.segN.toFloat(), { t = t.copy(segN = it.roundToInt()) }, valueRange = 24f..72f, steps = 47,
                     colors = SliderDefaults.colors(thumbColor = Blue, activeTrackColor = Blue))
-                Text("Debljina segmenata: ${t.segW}", color = TextC)
+                Text("Segment width: ${t.segW}", color = TextC)
                 Slider(t.segW.toFloat(), { t = t.copy(segW = it.roundToInt()) }, valueRange = 3f..16f, steps = 12,
                     colors = SliderDefaults.colors(thumbColor = Blue, activeTrackColor = Blue))
             }
-            Text("Sjaj: ${(t.glow * 100 / 255)} %", color = TextC)
+            Text("Glow: ${(t.glow * 100 / 255)} %", color = TextC)
             Slider(t.glow.toFloat(), { t = t.copy(glow = it.roundToInt()) }, valueRange = 0f..200f,
                 colors = SliderDefaults.colors(thumbColor = Blue, activeTrackColor = Blue))
         }
@@ -335,28 +335,28 @@ fun LookTab(vm: MainViewModel) {
         Button(
             onClick = { vm.applyTheme(t) }, enabled = dirty,
             colors = ButtonDefaults.buttonColors(containerColor = Blue), modifier = Modifier.fillMaxWidth().height(52.dp),
-        ) { Text(if (dirty) "Primijeni na zaslon" else "Izgled je primijenjen", fontSize = 16.sp) }
+        ) { Text(if (dirty) "Apply to gauge" else "Look is applied", fontSize = 16.sp) }
         if (dirty) {
-            TextButton(onClick = { t = saved }, modifier = Modifier.fillMaxWidth()) { Text("Vrati kako je bilo", color = Sub) }
+            TextButton(onClick = { t = saved }, modifier = Modifier.fillMaxWidth()) { Text("Revert", color = Sub) }
         }
-        Text("Zaslon se nakon primjene ponovno pokrene (oko 5 s).", color = Sub, fontSize = 12.sp)
+        Text("The gauge restarts after applying (about 5 s).", color = Sub, fontSize = 12.sp)
         Spacer(Modifier.height(14.dp))
 
         Card {
-            SectionTitle("Svjetlina")
-            Text("Danju: ${day.roundToInt()} %", color = TextC)
+            SectionTitle("Brightness")
+            Text("Day: ${day.roundToInt()} %", color = TextC)
             Slider(
                 value = day, onValueChange = { day = it }, valueRange = 5f..100f,
                 onValueChangeFinished = { vm.setBrightness(day.roundToInt(), night.roundToInt()) },
                 colors = SliderDefaults.colors(thumbColor = Blue, activeTrackColor = Blue),
             )
-            Text("Nocu: ${night.roundToInt()} %", color = TextC)
+            Text("Night: ${night.roundToInt()} %", color = TextC)
             Slider(
                 value = night, onValueChange = { night = it }, valueRange = 5f..100f,
                 onValueChangeFinished = { vm.setBrightness(day.roundToInt(), night.roundToInt()) },
                 colors = SliderDefaults.colors(thumbColor = Blue, activeTrackColor = Blue),
             )
-            Text("Zaslon sam prelazi s dnevne na nocnu svjetlinu prema izlasku i zalasku sunca.", color = Sub, fontSize = 12.sp)
+            Text("The gauge switches between day and night brightness at sunrise and sunset.", color = Sub, fontSize = 12.sp)
         }
     }
 

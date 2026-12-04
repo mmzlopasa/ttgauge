@@ -24,6 +24,28 @@ data class LiveData(
     val demo: Boolean = false,
     val wifiOn: Boolean = false,
     val brightness: Int = 0,
+    // prosirenje (firmware s 70-bajtnim paketom)
+    val pedalPct: Int = 0,
+    val gpsPresent: Boolean = false,
+    val gpsFix: Boolean = false,
+    val pullActive: Boolean = false,
+    val stft: Float = 0f,
+    val ltft: Float = 0f,
+    val mafGs: Float = 0f,
+    val catC: Int = 0,
+    val knock: List<Float> = List(6) { 0f },
+    val gLat: Float = 0f,
+    val gLon: Float = 0f,
+    val gpsSpeed: Float = 0f,
+    val course: Float = 0f,
+    val sats: Int = 0,
+    val lat: Double = 0.0,
+    val lon: Double = 0.0,
+    val altM: Int = 0,
+    val powerKs: Int = 0,
+    val ghostPts: Long = 0,
+    val lambdaTarget: Float = 1f,
+    val ext: Boolean = false,
 ) {
     companion object {
         fun parse(b: ByteArray): LiveData? {
@@ -51,7 +73,24 @@ data class LiveData(
                 demo = (flags and 1) != 0,
                 wifiOn = (flags and 2) != 0,
                 brightness = u8(25),
-            )
+            ).let { base ->
+                if (b.size < 70) base else {
+                    fun i8(o: Int) = b[o].toInt()
+                    fun i32(o: Int) = bb.getInt(o)
+                    val f2 = u8(27)
+                    base.copy(
+                        pedalPct = u8(26),
+                        gpsPresent = (f2 and 1) != 0, gpsFix = (f2 and 2) != 0, pullActive = (f2 and 4) != 0,
+                        stft = i16(28) / 10f, ltft = i16(30) / 10f, mafGs = u16(32) / 10f, catC = i16(34),
+                        knock = List(6) { i8(36 + it) / 10f },
+                        gLat = i16(42) / 100f, gLon = i16(44) / 100f,
+                        gpsSpeed = u16(46) / 10f, course = u16(48) / 10f, sats = u8(50),
+                        lat = i32(52) / 1e7, lon = i32(56) / 1e7, altM = i16(60),
+                        powerKs = u16(62), ghostPts = i32(64).toLong() and 0xFFFFFFFFL,
+                        lambdaTarget = u16(68) / 1000f, ext = true,
+                    )
+                }
+            }
         }
     }
 }
@@ -125,13 +164,13 @@ data class GaugeTheme(
 
 /** Gotove teme za brzi odabir. */
 val THEME_PRESETS = listOf(
-    "R32 plava" to GaugeTheme(),
-    "Crvena" to GaugeTheme(accent = 0xFF3B30, light = 0xFF8A80, ice = 0xFFC2B8, deep = 0x8A1010, warn = 0xFFFFFF),
-    "Narancasta" to GaugeTheme(accent = 0xFF7A1A, light = 0xFFB066, ice = 0xFFD9A8, deep = 0x8A3A00, warn = 0xFF2D2D),
-    "Zelena" to GaugeTheme(accent = 0x2FD66B, light = 0x8CF0AE, ice = 0xC9FFD9, deep = 0x0E6B30, warn = 0xFF2D2D),
-    "Ljubicasta" to GaugeTheme(accent = 0x8A5CFF, light = 0xB9A0FF, ice = 0xDCD0FF, deep = 0x3A1E9C, warn = 0xFF2D6A),
-    "Bijela" to GaugeTheme(accent = 0xE8ECF2, light = 0xFFFFFF, ice = 0xFFFFFF, deep = 0x6A7386, warn = 0xFF2D2D),
-    "Zlatna" to GaugeTheme(accent = 0xFFC83D, light = 0xFFE08A, ice = 0xFFF0C4, deep = 0x8A6400, warn = 0xFF2D2D),
+    "R32 blue" to GaugeTheme(),
+    "Red" to GaugeTheme(accent = 0xFF3B30, light = 0xFF8A80, ice = 0xFFC2B8, deep = 0x8A1010, warn = 0xFFFFFF),
+    "Orange" to GaugeTheme(accent = 0xFF7A1A, light = 0xFFB066, ice = 0xFFD9A8, deep = 0x8A3A00, warn = 0xFF2D2D),
+    "Green" to GaugeTheme(accent = 0x2FD66B, light = 0x8CF0AE, ice = 0xC9FFD9, deep = 0x0E6B30, warn = 0xFF2D2D),
+    "Purple" to GaugeTheme(accent = 0x8A5CFF, light = 0xB9A0FF, ice = 0xDCD0FF, deep = 0x3A1E9C, warn = 0xFF2D6A),
+    "White" to GaugeTheme(accent = 0xE8ECF2, light = 0xFFFFFF, ice = 0xFFFFFF, deep = 0x6A7386, warn = 0xFF2D2D),
+    "Gold" to GaugeTheme(accent = 0xFFC83D, light = 0xFFE08A, ice = 0xFFF0C4, deep = 0x8A6400, warn = 0xFF2D2D),
 )
 
 /** Postavke zaslona (CONFIG). */
@@ -196,5 +235,5 @@ val DEFAULT_PAGE_NAMES = listOf("Clock", "Engine", "Temps", "Intake", "Live data
 
 /** Hrvatski nazivi ekrana za prikaz u aplikaciji. */
 val PAGE_LABELS_HR = listOf(
-    "Sat", "Motor (okretaji)", "Temperature", "Usis", "Podaci uzivo", "Gorivo", "Detonacije", "0-100 km/h", "G-sila", "Ghost (maskota)", "GPS", "Karta", "Dyno", "Top pulls", "Ispuh (katalizator)",
+    "Clock", "Engine (RPM)", "Oil & water", "Intake", "Live data", "Fueling", "Knock", "0-100 km/h", "G-sila", "Ghost (mascot)", "GPS", "Map", "Dyno", "Top pulls", "Exhaust (catalyst)",
 )
