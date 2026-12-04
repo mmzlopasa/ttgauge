@@ -13,16 +13,21 @@ CULTS_STL = "Audi_8V_52mm_pod.stl";   // put do tvog Cults3D modela (za MODE = "
 CULTS_FRONT_Z = 0;                     // z prednje plohe Cults modela (ako nije na 0)
 
 /* ---------- Plocica (Waveshare 1.75, mjeri pomicnom mjerkom i ispravi) ---------- */
-board_d      = 48.96;   // promjer okrugle plocice/zaslona
+board_d      = 43.9;    // izmjereno: zaslon je najsiri dio (plocica iza je manja)
 board_depth  = 11.8;    // izmjereno: ukupna debljina s GPS modulom
-rim_t        = 4.6;     // debljina RUBA modula (staklo + PCB na obodu) - iza toga hvataju kvacice
+rim_t        = 2.4;     // debljina samog zaslona na rubu (staklo + panel) - iza toga hvataju kvacice; IZMJERI
 glass_d      = 43.9;    // izmjereno: promjer kruga zaslona (rub stakla)
 view_d       = glass_d - 0.4;  // vidljivi otvor: rub kucista prekrije 0.2 mm ruba stakla
 // pravokutni "jezicak" s 8-pinskim konektorom ispod kruga (vidi fotku plocice)
-tab_w        = 24.0;    // sirina jezicka
-tab_out      = 6.0;     // koliko jezicak strsi ispod kruga
+tab_w        = 0;       // nema jezicka (pinovi su na okrugloj plocici)
+tab_out      = 0;
 tab_z0       = 1.6;     // od koje dubine (od stakla) pocinje jezicak (PCB iza zaslona)
 tab_t        = 4.0;     // debljina jezicka s konektorom
+
+// USB-C konektor na rubu plocice (gledano sprijeda je DESNO, kut 0)
+usb_angle    = 0;       // kut utora (0 = desno gledano sprijeda)
+usb_w        = 12.5;    // sirina utora (utikac s kucistem kabela)
+usb_z0       = 2.2;     // od koje dubine iza stakla pocinje utor (otvoren do kraja straga)
 
 /* ---------- Ventilacija A3 8V (tvoje mjere) ---------- */
 vent_inner_d = 52.5;    // unutarnji otvor crnog prstena
@@ -45,7 +50,7 @@ clip_w       = 7.0;
 clip_len     = 8.0;     // duljina elasticnog dijela
 clip_hook    = 0.7;     // koliko kvacica ulazi preko ruba plocice
 clip_slot    = 0.8;     // prorez uz kvacicu (da se savija)
-clip_start   = 30;      // kut prve kvacice (izbjegni jezicak na dnu = 270)
+clip_start   = 60;      // kut prve kvacice (60/180/300 - dalje od USB-C na 0)
 
 $fn = 160;
 eps = 0.01;
@@ -72,10 +77,13 @@ module body() {
 }
 
 module board_pocket() {
-    // plocica + jezicak s konektorom (provlaci se sprijeda)
+    // zaslon + plocica (ulazi straga)
     translate([0, 0, lip_t - 0.2]) cylinder(d = bore_d, h = board_depth + 5);
-    translate([-tab_w / 2 - clear, -(board_d / 2 + tab_out + clear), lip_t + tab_z0 - clear])
-        cube([tab_w + 2 * clear, tab_out + board_d / 2, tab_t + 2 * clear + 10]);
+    if (tab_w > 0)
+        translate([-tab_w / 2 - clear, -(board_d / 2 + tab_out + clear), lip_t + tab_z0 - clear])
+            cube([tab_w + 2 * clear, tab_out + board_d / 2, tab_t + 2 * clear + 10]);
+    // utor za USB-C kabel kroz stijenku, otvoren prema natrag
+    rotate([0, 0, usb_angle]) translate([0, -usb_w / 2, lip_t + usb_z0]) cube([lip_d, usb_w, board_depth + 5]);
     // vidljivi otvor
     translate([0, 0, -1]) cylinder(d = view_d, h = lip_t + 2);
 }
