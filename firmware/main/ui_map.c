@@ -327,6 +327,11 @@ static void frame_cb(lv_timer_t *t)
     } else {
         lv_label_set_text(s_status, "");
     }
+    if (lv_label_get_text(s_status)[0]) {
+        lv_obj_remove_flag(s_status, LV_OBJ_FLAG_HIDDEN);
+    } else {
+        lv_obj_add_flag(s_status, LV_OBJ_FLAG_HIDDEN);   /* prazna oznaka se ne crta */
+    }
     lv_label_set_text_fmt(s_speed, "%d", (int)lroundf(g_gps.fix ? g_gps.speed_kmh : 0));
 }
 
@@ -377,6 +382,10 @@ lv_obj_t *ui_map_create(void)
     lv_obj_set_style_radius(s_status, 10, 0);
 
     s_speed = ui_label(s_scr, &font_num_m, UI_TEXT, "0", 0, 160);
+    lv_obj_set_style_bg_color(s_speed, lv_color_black(), 0);
+    lv_obj_set_style_bg_opa(s_speed, LV_OPA_60, 0);
+    lv_obj_set_style_pad_hor(s_speed, 10, 0);
+    lv_obj_set_style_radius(s_speed, 10, 0);
     lv_obj_t *u = ui_label(s_scr, &font_txt, UI_SUB, "KM/H", 0, 186);
     lv_obj_set_style_text_letter_space(u, 2, 0);
 
