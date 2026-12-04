@@ -105,7 +105,7 @@ void ui_ring_create(ui_ring_t *r, lv_obj_t *parent, int count, float start_deg, 
         lv_arc_set_value(r->glow, 0);
         lv_obj_set_style_arc_width(r->glow, r_out - r_in + 14, LV_PART_INDICATOR);
         lv_obj_set_style_arc_color(r->glow, lv_color_hex(UI_BLUE), LV_PART_INDICATOR);
-        lv_obj_set_style_arc_opa(r->glow, 70, LV_PART_INDICATOR);
+        lv_obj_set_style_arc_opa(r->glow, g_theme.glow, LV_PART_INDICATOR);
         lv_obj_set_style_arc_rounded(r->glow, false, LV_PART_INDICATOR);
         lv_obj_set_style_arc_opa(r->glow, LV_OPA_TRANSP, LV_PART_MAIN);
         lv_obj_remove_flag(r->glow, LV_OBJ_FLAG_CLICKABLE);
@@ -121,8 +121,13 @@ void ui_ring_create(ui_ring_t *r, lv_obj_t *parent, int count, float start_deg, 
 
 void ui_ring_std(ui_ring_t *r, lv_obj_t *parent, float red_from)
 {
-    ui_ring_create(r, parent, 60, UI_ARC_START, UI_ARC_SPAN, UI_SEG_R_IN, UI_SEG_R_OUT, UI_SEG_W,
-                   red_from, true);
+    if (g_theme.ring_style == 1) {
+        /* puni luk: segmenti se dodiruju (bez razmaka) */
+        ui_ring_create(r, parent, 72, UI_ARC_START, UI_ARC_SPAN, UI_SEG_R_IN, UI_SEG_R_OUT, 15, red_from, true);
+    } else {
+        ui_ring_create(r, parent, g_theme.seg_n, UI_ARC_START, UI_ARC_SPAN, UI_SEG_R_IN, UI_SEG_R_OUT, UI_SEG_W,
+                       red_from, true);
+    }
 }
 
 void ui_ring_set(ui_ring_t *r, float frac)
@@ -240,7 +245,7 @@ lv_obj_t *ui_stat(lv_obj_t *parent, int32_t dx, int32_t dy, const char *icon, co
     lv_obj_set_style_text_color(n, lv_color_hex(UI_SUB), 0);
     lv_obj_set_style_text_letter_space(n, 1, 0);
     lv_label_set_recolor(n, true);
-    lv_label_set_text_fmt(n, "#2E7BFF %s#  %s", icon, name);
+    lv_label_set_text_fmt(n, "#%06lX %s#  %s", (unsigned long)UI_BLUE, icon, name);
     lv_obj_align(n, LV_ALIGN_CENTER, dx, dy + 28);
     return v;
 }

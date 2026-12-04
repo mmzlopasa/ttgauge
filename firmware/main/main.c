@@ -19,6 +19,7 @@
 #include "vdata.h"
 #include "ble.h"
 #include "gps.h"
+#include "ui_theme.h"
 #include "esp_spiffs.h"
 #include "esp_heap_caps.h"
 #include "freertos/FreeRTOS.h"
@@ -144,6 +145,7 @@ void app_main(void)
     }
 
     settings_load();
+    theme_load();
     g_vdata.demo = g_settings.demo;
 
     const bool data_ok = data_mount(false) == ESP_OK;

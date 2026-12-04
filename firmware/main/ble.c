@@ -27,6 +27,7 @@
 #include "vdata.h"
 #include "wifi_srv.h"
 #include "ui_custom.h"
+#include "ui_theme.h"
 #include "rtc_pcf85063.h"
 #include "xfer.h"
 
@@ -115,6 +116,17 @@ static char *config_json(void)
     cJSON_AddNumberToObject(o, "shift", g_settings.shift_rpm);
     cJSON_AddNumberToObject(o, "shift_cold", g_settings.shift_cold);
     cJSON_AddNumberToObject(o, "cold_oil", g_settings.cold_oil);
+    cJSON *th = cJSON_AddObjectToObject(o, "theme");
+    cJSON_AddNumberToObject(th, "accent", g_theme.accent);
+    cJSON_AddNumberToObject(th, "light", g_theme.light);
+    cJSON_AddNumberToObject(th, "ice", g_theme.ice);
+    cJSON_AddNumberToObject(th, "deep", g_theme.deep);
+    cJSON_AddNumberToObject(th, "warn", g_theme.warn);
+    cJSON_AddNumberToObject(th, "text", g_theme.text);
+    cJSON_AddNumberToObject(th, "ring", g_theme.ring_style);
+    cJSON_AddNumberToObject(th, "seg_n", g_theme.seg_n);
+    cJSON_AddNumberToObject(th, "seg_w", g_theme.seg_w);
+    cJSON_AddNumberToObject(th, "glow", g_theme.glow);
     cJSON *arr = cJSON_AddArrayToObject(o, "order");
     for (int i = 0; i < g_settings.order_n; i++) {
         cJSON_AddItemToArray(arr, cJSON_CreateNumber(g_settings.order[i]));
@@ -185,6 +197,29 @@ static void config_apply(const char *json)
     if (cJSON_IsNumber(co) && co->valueint >= 20 && co->valueint <= 120) {
         g_settings.cold_oil = (uint8_t)co->valueint;
         save = true;
+    }
+    /* izgled: sprema se i zaslon se ponovno pokrene da se svi ekrani iscrtaju u novim bojama */
+    const cJSON *th = cJSON_GetObjectItem(o, "theme");
+    if (cJSON_IsObject(th)) {
+        ui_theme_t t = g_theme;
+        const cJSON *it;
+#define TH_U32(k, f) if (cJSON_IsNumber(it = cJSON_GetObjectItem(th, k))) t.f = (uint32_t)it->valuedouble & 0xFFFFFF
+#define TH_U8(k, f, lo, hi) if (cJSON_IsNumber(it = cJSON_GetObjectItem(th, k)) && it->valueint >= lo && it->valueint <= hi) t.f = (uint8_t)it->valueint
+        TH_U32("accent", accent);
+        TH_U32("light", light);
+        TH_U32("ice", ice);
+        TH_U32("deep", deep);
+        TH_U32("warn", warn);
+        TH_U32("text", text);
+        TH_U8("ring", ring_style, 0, 1);
+        TH_U8("seg_n", seg_n, 24, 72);
+        TH_U8("seg_w", seg_w, 3, 16);
+        TH_U8("glow", glow, 0, 255);
+#undef TH_U32
+#undef TH_U8
+        g_theme = t;
+        theme_save();
+        s_cmd = CMD_REBOOT;
     }
     if (cJSON_IsBool(demo)) {
         g_settings.demo = cJSON_IsTrue(demo);

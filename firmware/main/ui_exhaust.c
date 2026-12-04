@@ -51,7 +51,7 @@ static void ex_update(lv_timer_t *t)
     const int lvl = c >= HOT_C ? 2 : (c >= WARN_C ? 1 : 0);
     if (lvl != s_level) {
         s_level = lvl;
-        static const uint32_t COL[3] = { UI_BLUE, 0xFF8A1E, UI_RED };
+        const uint32_t COL[3] = { UI_BLUE, 0xFF8A1E, UI_RED };
         static const char *const ST[3] = { IC_FIRE "  NORMAL", IC_FIRE "  HOT", IC_FIRE "  VERY HOT" };
         lv_obj_set_style_bg_color(s_bar, lv_color_hex(COL[lvl]), 0);
         lv_obj_set_style_text_color(s_temp, lv_color_hex(lvl ? COL[lvl] : UI_TEXT), 0);

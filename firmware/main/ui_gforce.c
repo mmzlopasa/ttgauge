@@ -229,7 +229,7 @@ static void gforce_update(lv_timer_t *t)
     fmt_g(b1, sizeof(b1), s_pk_acc.val);
     fmt_g(b2, sizeof(b2), s_pk_brk.val);
     fmt_g(b3, sizeof(b3), s_pk_cor.val);
-    lv_label_set_text_fmt(s_peak_lbl, "#2E7BFF ACC# %s     #2E7BFF BRK# %s     #2E7BFF COR# %s", b1, b2, b3);
+    lv_label_set_text_fmt(s_peak_lbl, "#%06lX ACC# %s     #%06lX BRK# %s     #%06lX COR# %s", (unsigned long)UI_BLUE, b1, (unsigned long)UI_BLUE, b2, (unsigned long)UI_BLUE, b3);
 }
 
 lv_obj_t *ui_gforce_create(void)

@@ -10,14 +10,35 @@
 #define UI_CX 233
 #define UI_CY 233
 
-#define UI_BLUE        0x2E7BFF   /* glavni naglasak */
-#define UI_BLUE_LIGHT  0x7FB2FF
-#define UI_ICE         0xA9D6FF   /* pocetak skale */
-#define UI_BLUE_DEEP   0x123C9C
-#define UI_BLUE_OFF    0x0F1C38   /* ugaseni segmenti (vidljivi, kao "prazna" skala) */
-#define UI_RED         0xFF2D2D
-#define UI_RED_OFF     0x33100F
-#define UI_TEXT        0xF4F6FA
+/* Boje i stil se mijenjaju iz aplikacije (Izgled); vrijede od sljedeceg paljenja. */
+typedef struct {
+    uint32_t accent;      /* glavni naglasak (R32 plava) */
+    uint32_t light;       /* svjetliji naglasak */
+    uint32_t ice;         /* pocetak skale */
+    uint32_t deep;        /* tamni naglasak */
+    uint32_t warn;        /* crvena zona, upozorenja */
+    uint32_t text;        /* glavni tekst */
+    uint8_t ring_style;   /* 0 = segmenti, 1 = puni luk */
+    uint8_t seg_n;        /* broj segmenata na standardnom luku */
+    uint8_t seg_w;        /* debljina segmenta */
+    uint8_t glow;         /* sjaj ispod luka (0-255) */
+} ui_theme_t;
+
+extern ui_theme_t g_theme;
+
+void theme_load(void);
+void theme_save(void);
+void theme_defaults(ui_theme_t *t);
+uint32_t theme_dim(uint32_t col, uint8_t keep);   /* tamnija verzija boje (keep/255) */
+
+#define UI_BLUE        (g_theme.accent)
+#define UI_BLUE_LIGHT  (g_theme.light)
+#define UI_ICE         (g_theme.ice)
+#define UI_BLUE_DEEP   (g_theme.deep)
+#define UI_BLUE_OFF    (theme_dim(g_theme.accent, 34))   /* ugaseni segmenti */
+#define UI_RED         (g_theme.warn)
+#define UI_RED_OFF     (theme_dim(g_theme.warn, 40))
+#define UI_TEXT        (g_theme.text)
 #define UI_SUB         0x8A93A6
 #define UI_DIM         0x3A4357
 #define UI_LINE        0x161D2E
@@ -29,7 +50,7 @@
 #define UI_ARC_SPAN    (270.0f)
 #define UI_SEG_R_IN    188
 #define UI_SEG_R_OUT   226
-#define UI_SEG_W       10
+#define UI_SEG_W       (g_theme.seg_w)
 
 /* Raspored po visini (pomak od sredine) */
 #define UI_TITLE_Y     (-128)

@@ -75,8 +75,8 @@ typedef struct {
     uint32_t glow, line;
 } pal_t;
 
-static const pal_t PAL_BLUE = { UI_BLUE, 0xB4D2FF };
-static const pal_t PAL_RED = { UI_RED, 0xFFB0B0 };
+static const pal_t PAL_BLUE = { 0x2E7BFF, 0xB4D2FF };   /* maskota ima svoje neonske boje */
+static const pal_t PAL_RED = { 0xFF2D2D, 0xFFB0B0 };
 static const pal_t PAL_ICE = { 0x4F8DFF, 0xD6E6FF };
 static const pal_t PAL_HOT = { 0xFF7A1A, 0xFFD2A8 };
 static const pal_t PAL_SLEEP = { 0x1E4FA8, 0x6F8FC8 };
@@ -123,7 +123,7 @@ static uint32_t s_next_blink, s_blink_until, s_wink_until;
 static uint32_t s_seed = 12345;
 static bool s_was_running;
 static float s_comet_a;
-static uint32_t s_ring_col = UI_BLUE;
+static uint32_t s_ring_col = 0x2E7BFF;
 static int s_chip_band = -1;
 
 /* ---------- pomocno ---------- */
@@ -411,7 +411,7 @@ static void logic_cb(lv_timer_t *t)
     const int band = oil_band(oil);
     if (band != s_oil_band && running) {
         static const char *const W[4] = { "COLD\nOIL", "WARM\nOIL", "OIL\nREADY!", "HOT\nOIL!" };
-        static const uint32_t C[4] = { 0x8FB8FF, UI_BLUE_LIGHT, UI_BLUE_LIGHT, 0xFF7A1A };
+        const uint32_t C[4] = { 0x8FB8FF, UI_BLUE_LIGHT, UI_BLUE_LIGHT, 0xFF7A1A };
         bubble_show(W[band], 2600, C[band]);
         s_oil_band = band;
     }
