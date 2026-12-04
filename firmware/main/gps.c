@@ -21,9 +21,9 @@ static const char *TAG = "gps";
 
 #define ADDR_W     0x50
 #define ADDR_R     0x54
-#define I2C_HZ     400000      /* brzo, da sabirnica (dodir, IMU, sat) ne ceka */
-#define MAX_READ   256         /* najvise po jednom citanju: sabirnica zauzeta ~6 ms */
-#define PERIOD_MS  200
+#define I2C_HZ     100000      /* kao sluzbeni Waveshare primjer za LC76G */
+#define MAX_READ   256         /* najvise po jednom citanju (~25 ms sabirnice) */
+#define PERIOD_MS  400
 
 volatile gps_t g_gps;
 
@@ -184,12 +184,12 @@ static esp_err_t read_chunk(uint8_t *buf, uint32_t *out_len)
 {
     static const uint8_t q_len[] = {0x08, 0x00, 0x51, 0xAA, 0x04, 0x00, 0x00, 0x00};
     uint8_t lenb[4] = {0};
-    esp_err_t e = i2c_master_transmit(s_w, q_len, sizeof(q_len), 20);
+    esp_err_t e = i2c_master_transmit(s_w, q_len, sizeof(q_len), 50);
     if (e != ESP_OK) {
         return e;
     }
-    vTaskDelay(pdMS_TO_TICKS(20));
-    e = i2c_master_receive(s_r, lenb, 4, 20);
+    vTaskDelay(pdMS_TO_TICKS(100));
+    e = i2c_master_receive(s_r, lenb, 4, 50);
     if (e != ESP_OK) {
         return e;
     }
@@ -206,13 +206,13 @@ static esp_err_t read_chunk(uint8_t *buf, uint32_t *out_len)
     }
     uint8_t q_data[8] = {0x00, 0x20, 0x51, 0xAA};
     memcpy(q_data + 4, &len, 4);
-    vTaskDelay(pdMS_TO_TICKS(20));
-    e = i2c_master_transmit(s_w, q_data, sizeof(q_data), 20);
+    vTaskDelay(pdMS_TO_TICKS(100));
+    e = i2c_master_transmit(s_w, q_data, sizeof(q_data), 50);
     if (e != ESP_OK) {
         return e;
     }
-    vTaskDelay(pdMS_TO_TICKS(20));
-    e = i2c_master_receive(s_r, buf, len, 40);   /* 256 B na 400 kHz = ~6 ms */
+    vTaskDelay(pdMS_TO_TICKS(100));
+    e = i2c_master_receive(s_r, buf, len, 100);  /* 256 B na 100 kHz = ~25 ms */
     if (e == ESP_OK) {
         *out_len = len;
     }
@@ -224,7 +224,6 @@ static void gps_task(void *arg)
     (void)arg;
     uint8_t *buf = malloc(MAX_READ);
     int errors = 0;
-    uint32_t quiet_ms = 0;      /* koliko dugo nema nijedne ispravne recenice */
     /* GPS se ne dira dok traje animacija paljenja: sabirnica je tada samo za zaslon */
     vTaskDelay(pdMS_TO_TICKS(6000));
     for (;;) {
@@ -247,36 +246,27 @@ static void gps_task(void *arg)
             vTaskDelay(pdMS_TO_TICKS(10));
         }
 
-        const uint32_t v0 = s_valid;
         (void)got;
         if (ok) {
             errors = 0;
-        } else {
-            errors++;
-        }
-        static uint32_t s_last_valid;
-        if (v0 != s_last_valid) {
-            s_last_valid = v0;
-            quiet_ms = 0;
             if (!g_gps.present) {
-                ESP_LOGI(TAG, "GPS modul radi");
+                ESP_LOGI(TAG, "GPS modul odgovara");
             }
-            g_gps.present = true;
-        } else {
-            quiet_ms += PERIOD_MS;
-        }
-
-        /* nema modula ili ne salje NMEA: ne opterecuj sabirnicu, provjeri rijetko */
-        if (errors >= 5 || quiet_ms >= 20000) {
+            g_gps.present = true;      /* modul je tu; fix dolazi kad uhvati satelite */
+        } else if (++errors >= 5) {
+            /* modul ne odgovara: ne opterecuj sabirnicu, provjeri rijetko */
             if (g_gps.present) {
                 ESP_LOGW(TAG, "GPS ne odgovara, provjera svakih 30 s");
             }
             g_gps.present = false;
             g_gps.fix = false;
             errors = 0;
-            quiet_ms = 0;
             vTaskDelay(pdMS_TO_TICKS(30000));
             continue;
+        }
+        /* fix je star ako 5 s nema ispravne RMC recenice */
+        if (g_gps.fix && (uint32_t)(esp_timer_get_time() / 1000) - g_gps.updated_ms > 5000) {
+            g_gps.fix = false;
         }
         vTaskDelay(pdMS_TO_TICKS(PERIOD_MS));
     }
@@ -287,6 +277,17 @@ void gps_start(void)
     i2c_master_bus_handle_t bus = bsp_i2c_get_handle();
     if (!bus) {
         return;
+    }
+    /* LC76G ima reset na prosirivacu TCA9554 (P7, GPS_RST): pusti ga iz reseta */
+    esp_io_expander_handle_t ex = bsp_io_expander_init();
+    if (ex) {
+        esp_io_expander_set_dir(ex, IO_EXPANDER_PIN_NUM_7, IO_EXPANDER_OUTPUT);
+        esp_io_expander_set_level(ex, IO_EXPANDER_PIN_NUM_7, 0);
+        vTaskDelay(pdMS_TO_TICKS(20));
+        esp_io_expander_set_level(ex, IO_EXPANDER_PIN_NUM_7, 1);
+        ESP_LOGI(TAG, "GPS reset pusten (TCA9554 P7)");
+    } else {
+        ESP_LOGW(TAG, "Prosirivac TCA9554 nije dostupan");
     }
     const i2c_device_config_t cw = {.dev_addr_length = I2C_ADDR_BIT_LEN_7, .device_address = ADDR_W, .scl_speed_hz = I2C_HZ};
     const i2c_device_config_t cr = {.dev_addr_length = I2C_ADDR_BIT_LEN_7, .device_address = ADDR_R, .scl_speed_hz = I2C_HZ};
