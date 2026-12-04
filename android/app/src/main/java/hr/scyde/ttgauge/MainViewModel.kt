@@ -28,6 +28,8 @@ import java.io.ByteArrayOutputStream
 /** Stanje dugotrajnog posla (slanje slike, nadogradnja). */
 data class WorkState(val title: String, val detail: String = "", val progress: Float? = null, val error: Boolean = false, val done: Boolean = false)
 
+const val MAP_URL = "https://github.com/mmzlopasa/ttgauge/releases/download/map-hr/ttmap-hr.bin"
+
 class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     val ble = GaugeBle(app)
@@ -40,6 +42,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     val info = MutableStateFlow<GaugeInfo?>(null)
     val config = MutableStateFlow<GaugeConfig?>(null)
+    val stats = MutableStateFlow<GaugeStats?>(null)
     val job = MutableStateFlow<WorkState?>(null)
     val latestFw = MutableStateFlow<FirmwareRepo.Release?>(null)
     val bootPreview = MutableStateFlow<Bitmap?>(null)
@@ -171,6 +174,48 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun setBrightness(day: Int, night: Int) = writeConfigPart("{\"day\":$day,\"night\":$night}")
     fun setDemo(on: Boolean) = writeConfigPart("{\"demo\":$on}")
     fun saveOrder(order: List<Int>) = writeConfigPart("{\"order\":[${order.joinToString(",")}]}")
+    fun setShift(warm: Int, cold: Int, coldOil: Int) =
+        writeConfigPart("{\"shift\":$warm,\"shift_cold\":$cold,\"cold_oil\":$coldOil}")
+
+    /** Novi izgled: zaslon ga spremi i ponovno se pokrene (~4 s), aplikacija se sama ponovno spoji. */
+    fun applyTheme(t: GaugeTheme) = viewModelScope.launch {
+        job.value = WorkState("Izgled", "Saljem na zaslon...", null)
+        val ok = ble.writeString(GaugeBle.CONFIG, JSONObject().put("theme", t.toJson()).toString())
+        if (!ok) {
+            job.value = WorkState("Izgled", "Zaslon nije primio izgled", error = true)
+            return@launch
+        }
+        config.value = config.value?.copy(theme = t)
+        job.value = WorkState("Izgled", "Gotovo! Zaslon se ponovno pokrece s novim izgledom.", done = true)
+    }
+
+    fun loadStats() = viewModelScope.launch {
+        ble.readString(GaugeBle.STATS)?.let { GaugeStats.parse(it) }?.let { stats.value = it }
+    }
+
+    fun resetPulls() = viewModelScope.launch {
+        ble.command("pulls:reset")
+        delay(300)
+        loadStats()
+    }
+
+    /** Karta Hrvatske (jedna datoteka) - skida se u Preuzimanja, odatle na SD karticu. */
+    fun downloadMap() {
+        val app = getApplication<Application>()
+        val dm = app.getSystemService(android.app.DownloadManager::class.java) ?: return
+        val req = android.app.DownloadManager.Request(android.net.Uri.parse(MAP_URL))
+            .setTitle("TT Gauge karta Hrvatske")
+            .setDescription("ttmap-hr.bin - kopiraj u korijen SD kartice")
+            .setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+            .setDestinationInExternalPublicDir(android.os.Environment.DIRECTORY_DOWNLOADS, "ttmap-hr.bin")
+        dm.enqueue(req)
+        job.value = WorkState(
+            "Karta",
+            "Preuzimanje je krenulo (172 MB) - vidi obavijest. Kad zavrsi, kopiraj Preuzimanja/ttmap-hr.bin u korijen SD kartice zaslona.",
+            done = true,
+        )
+    }
+
     fun showPage(id: Int) = viewModelScope.launch { ble.command("page:$id") }
     fun resetBest() = viewModelScope.launch { ble.command("best:reset") }
     fun reboot() = viewModelScope.launch { ble.command("reboot") }

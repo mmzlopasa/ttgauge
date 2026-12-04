@@ -90,22 +90,61 @@ data class GaugeInfo(
     }
 }
 
+/** Izgled zaslona (boje i luk); zaslon se nakon promjene ponovno pokrene. */
+data class GaugeTheme(
+    val accent: Int = 0x2E7BFF,
+    val light: Int = 0x7FB2FF,
+    val ice: Int = 0xA9D6FF,
+    val deep: Int = 0x123C9C,
+    val warn: Int = 0xFF2D2D,
+    val text: Int = 0xF4F6FA,
+    val ring: Int = 0,          // 0 = segmenti, 1 = puni luk
+    val segN: Int = 60,
+    val segW: Int = 10,
+    val glow: Int = 70,
+) {
+    fun toJson(): JSONObject = JSONObject()
+        .put("accent", accent).put("light", light).put("ice", ice).put("deep", deep)
+        .put("warn", warn).put("text", text).put("ring", ring).put("seg_n", segN)
+        .put("seg_w", segW).put("glow", glow)
+
+    companion object {
+        fun parse(o: JSONObject?): GaugeTheme {
+            if (o == null) return GaugeTheme()
+            val d = GaugeTheme()
+            return GaugeTheme(
+                accent = o.optInt("accent", d.accent), light = o.optInt("light", d.light),
+                ice = o.optInt("ice", d.ice), deep = o.optInt("deep", d.deep),
+                warn = o.optInt("warn", d.warn), text = o.optInt("text", d.text),
+                ring = o.optInt("ring", d.ring), segN = o.optInt("seg_n", d.segN),
+                segW = o.optInt("seg_w", d.segW), glow = o.optInt("glow", d.glow),
+            )
+        }
+    }
+}
+
+/** Gotove teme za brzi odabir. */
+val THEME_PRESETS = listOf(
+    "R32 plava" to GaugeTheme(),
+    "Crvena" to GaugeTheme(accent = 0xFF3B30, light = 0xFF8A80, ice = 0xFFC2B8, deep = 0x8A1010, warn = 0xFFFFFF),
+    "Narancasta" to GaugeTheme(accent = 0xFF7A1A, light = 0xFFB066, ice = 0xFFD9A8, deep = 0x8A3A00, warn = 0xFF2D2D),
+    "Zelena" to GaugeTheme(accent = 0x2FD66B, light = 0x8CF0AE, ice = 0xC9FFD9, deep = 0x0E6B30, warn = 0xFF2D2D),
+    "Ljubicasta" to GaugeTheme(accent = 0x8A5CFF, light = 0xB9A0FF, ice = 0xDCD0FF, deep = 0x3A1E9C, warn = 0xFF2D6A),
+    "Bijela" to GaugeTheme(accent = 0xE8ECF2, light = 0xFFFFFF, ice = 0xFFFFFF, deep = 0x6A7386, warn = 0xFF2D2D),
+    "Zlatna" to GaugeTheme(accent = 0xFFC83D, light = 0xFFE08A, ice = 0xFFF0C4, deep = 0x8A6400, warn = 0xFF2D2D),
+)
+
 /** Postavke zaslona (CONFIG). */
 data class GaugeConfig(
     val day: Int = 60,
     val night: Int = 15,
     val demo: Boolean = true,
     val order: List<Int> = (0..8).toList(),
+    val shift: Int = 6200,
+    val shiftCold: Int = 4500,
+    val coldOil: Int = 70,
+    val theme: GaugeTheme = GaugeTheme(),
 ) {
-    fun toJson(): String {
-        val o = JSONObject()
-        o.put("day", day)
-        o.put("night", night)
-        o.put("demo", demo)
-        o.put("order", JSONArray(order))
-        return o.toString()
-    }
-
     companion object {
         fun parse(s: String): GaugeConfig? = runCatching {
             val o = JSONObject(s)
@@ -115,6 +154,39 @@ data class GaugeConfig(
                 night = o.optInt("night", 15),
                 demo = o.optBoolean("demo", true),
                 order = List(a.length()) { a.getInt(it) },
+                shift = o.optInt("shift", 6200),
+                shiftCold = o.optInt("shift_cold", 4500),
+                coldOil = o.optInt("cold_oil", 70),
+                theme = GaugeTheme.parse(o.optJSONObject("theme")),
+            )
+        }.getOrNull()
+    }
+}
+
+/** Povijest: najbolji potezi, vremena, maskota. */
+data class Pull(val ks: Int, val ksRpm: Int, val nm: Int, val nmRpm: Int, val r0: Int, val r1: Int, val s0: Int, val s1: Int, val gear: Int, val knock: Double)
+
+data class GaugeStats(
+    val pulls: List<Pull> = emptyList(),
+    val t0100: Int = 0,
+    val t100200: Int = 0,
+    val ghostPts: Int = 0,
+    val ghostKm: Int = 0,
+    val ghostMedals: Int = 0,
+) {
+    companion object {
+        fun parse(s: String): GaugeStats? = runCatching {
+            val o = JSONObject(s)
+            val a = o.optJSONArray("pulls") ?: JSONArray()
+            val g = o.optJSONObject("ghost") ?: JSONObject()
+            GaugeStats(
+                pulls = List(a.length()) {
+                    val p = a.getJSONObject(it)
+                    Pull(p.optInt("ks"), p.optInt("ks_rpm"), p.optInt("nm"), p.optInt("nm_rpm"), p.optInt("r0"), p.optInt("r1"),
+                        p.optInt("s0"), p.optInt("s1"), p.optInt("g"), p.optDouble("k", 0.0))
+                },
+                t0100 = o.optInt("t0100"), t100200 = o.optInt("t100200"),
+                ghostPts = g.optInt("pts"), ghostKm = g.optInt("km"), ghostMedals = g.optInt("med"),
             )
         }.getOrNull()
     }

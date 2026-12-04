@@ -630,6 +630,13 @@ static lv_obj_t *ring_arc(lv_obj_t *p, int32_t w, lv_opa_t opa)
     return a;
 }
 
+void ui_ghost_stats(uint32_t *pts, uint32_t *km, uint32_t *med)
+{
+    *pts = s_points;
+    *km = s_km100 / 10;
+    *med = s_medals;
+}
+
 lv_obj_t *ui_ghost_create(void)
 {
     s_scr = lv_obj_create(NULL);

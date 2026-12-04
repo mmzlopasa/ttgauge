@@ -30,6 +30,7 @@
 #include "ui_theme.h"
 #include "rtc_pcf85063.h"
 #include "xfer.h"
+#include "pulls.h"
 
 #include <sys/time.h>
 #include <time.h>
@@ -50,8 +51,9 @@ static const ble_uuid128_t s_cmd_uuid = TT_UUID(0x0004);
 static const ble_uuid128_t s_info_uuid = TT_UUID(0x0005);
 static const ble_uuid128_t s_scr_uuid = TT_UUID(0x0006);
 static const ble_uuid128_t s_xfer_uuid = TT_UUID(0x0007);
+static const ble_uuid128_t s_stats_uuid = TT_UUID(0x0008);
 
-enum { CHR_LIVE = 1, CHR_CFG, CHR_CMD, CHR_INFO, CHR_SCR, CHR_XFER };
+enum { CHR_LIVE = 1, CHR_CFG, CHR_CMD, CHR_INFO, CHR_SCR, CHR_XFER, CHR_STATS };
 
 enum { CMD_NONE = 0, CMD_WIFI_ON, CMD_WIFI_OFF, CMD_PAGE, CMD_BEST_RESET, CMD_REBOOT };
 
@@ -131,6 +133,45 @@ static char *config_json(void)
     for (int i = 0; i < g_settings.order_n; i++) {
         cJSON_AddItemToArray(arr, cJSON_CreateNumber(g_settings.order[i]));
     }
+    char *s = cJSON_PrintUnformatted(o);
+    cJSON_Delete(o);
+    return s;
+}
+
+/* Povijest: najbolji potezi, 0-100 / 100-200, bodovi maskote */
+static char *stats_json(void)
+{
+    cJSON *o = cJSON_CreateObject();
+    cJSON *arr = cJSON_AddArrayToObject(o, "pulls");
+    for (int i = 0; i < PULL_TOP; i++) {
+        const pull_t *p = &g_pulls.top[i];
+        if (!p->pk_ks) {
+            break;
+        }
+        cJSON *x = cJSON_CreateObject();
+        cJSON_AddNumberToObject(x, "ks", p->pk_ks);
+        cJSON_AddNumberToObject(x, "ks_rpm", p->pk_ks_rpm);
+        cJSON_AddNumberToObject(x, "nm", p->pk_nm);
+        cJSON_AddNumberToObject(x, "nm_rpm", p->pk_nm_rpm);
+        cJSON_AddNumberToObject(x, "r0", p->rpm0);
+        cJSON_AddNumberToObject(x, "r1", p->rpm1);
+        cJSON_AddNumberToObject(x, "s0", p->spd0);
+        cJSON_AddNumberToObject(x, "s1", p->spd1);
+        cJSON_AddNumberToObject(x, "g", p->gear);
+        cJSON_AddNumberToObject(x, "k", p->knock10 / 10.0);
+        cJSON_AddItemToArray(arr, x);
+    }
+    uint32_t a = 0, b = 0, pts = 0, km = 0, med = 0;
+    if (g_ui_ready) {
+        ui_perf_bests(&a, &b);
+        ui_ghost_stats(&pts, &km, &med);
+    }
+    cJSON_AddNumberToObject(o, "t0100", a);
+    cJSON_AddNumberToObject(o, "t100200", b);
+    cJSON *gh = cJSON_AddObjectToObject(o, "ghost");
+    cJSON_AddNumberToObject(gh, "pts", pts);
+    cJSON_AddNumberToObject(gh, "km", km);
+    cJSON_AddNumberToObject(gh, "med", med);
     char *s = cJSON_PrintUnformatted(o);
     cJSON_Delete(o);
     return s;
@@ -300,6 +341,10 @@ static void screen_op(const char *json)
 
 static void cmd_parse(const char *s)
 {
+    if (strcmp(s, "pulls:reset") == 0) {
+        pulls_reset();
+        return;
+    }
     if (xfer_cmd(s)) {
         return; /* prijenos datoteke (firmware / boot slika) */
     }
@@ -362,6 +407,8 @@ static int chr_access(uint16_t conn_handle, uint16_t attr_handle, struct ble_gat
         }
         case CHR_XFER:
             return append_str(ctxt->om, xfer_status_json());
+        case CHR_STATS:
+            return append_str(ctxt->om, stats_json());
         default:
             return BLE_ATT_ERR_READ_NOT_PERMITTED;
         }
@@ -436,6 +483,12 @@ static const struct ble_gatt_svc_def s_svcs[] = {
                 .access_cb = chr_access,
                 .arg = (void *)CHR_XFER,
                 .flags = BLE_GATT_CHR_F_READ | BLE_GATT_CHR_F_WRITE | BLE_GATT_CHR_F_WRITE_NO_RSP,
+            },
+            {
+                .uuid = &s_stats_uuid.u,
+                .access_cb = chr_access,
+                .arg = (void *)CHR_STATS,
+                .flags = BLE_GATT_CHR_F_READ,
             },
             {0},
         },

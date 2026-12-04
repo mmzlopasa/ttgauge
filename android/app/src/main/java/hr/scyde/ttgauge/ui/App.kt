@@ -8,6 +8,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,6 +33,10 @@ import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.DirectionsCar
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.ViewCarousel
 import androidx.compose.material.icons.filled.Visibility
@@ -123,22 +129,29 @@ fun GaugeApp(vm: MainViewModel) {
         val job by vm.job.collectAsState()
         var tab by remember { mutableIntStateOf(0) }
         var editing by remember { mutableStateOf<Pair<Int, ScreenDef>?>(null) }
+        var settings by remember { mutableStateOf(false) }
 
         val ed = editing
         if (ed != null) {
             EditorScreen(vm, ed.first, ed.second) { editing = null }
+        } else if (settings) {
+            androidx.activity.compose.BackHandler { settings = false }
+            Scaffold(containerColor = Bg, topBar = { Header(conn, back = { settings = false }) }) { pad ->
+                Box(Modifier.padding(pad).fillMaxSize()) { SystemTab(vm) }
+            }
         } else {
 
         Scaffold(
             containerColor = Bg,
-            topBar = { Header(conn) },
+            topBar = { Header(conn, onSettings = { settings = true }) },
             bottomBar = {
                 NavigationBar(containerColor = Panel) {
                     val items = listOf(
                         "Uzivo" to Icons.Filled.Speed,
                         "Ekrani" to Icons.Filled.ViewCarousel,
-                        "Boot slika" to Icons.Filled.Image,
-                        "Sustav" to Icons.Filled.Settings,
+                        "Izgled" to Icons.Filled.Palette,
+                        "Auto" to Icons.Filled.DirectionsCar,
+                        "Povijest" to Icons.Filled.History,
                     )
                     items.forEachIndexed { i, (label, icon) ->
                         NavigationBarItem(
@@ -148,8 +161,8 @@ fun GaugeApp(vm: MainViewModel) {
                             label = { Text(label) },
                             colors = NavigationBarItemDefaults.colors(
                                 selectedIconColor = Color.White,
-                                selectedTextColor = Blue,
-                                indicatorColor = Blue,
+                                selectedTextColor = TextC,
+                                indicatorColor = Color(0xFF1A3A80),
                                 unselectedIconColor = Sub,
                                 unselectedTextColor = Sub,
                             ),
@@ -165,8 +178,9 @@ fun GaugeApp(vm: MainViewModel) {
                     when (tab) {
                         0 -> LiveTab(vm)
                         1 -> PagesTab(vm) { slot, def -> editing = slot to def }
-                        2 -> BootTab(vm)
-                        else -> SystemTab(vm)
+                        2 -> LookTab(vm)
+                        3 -> CarTab(vm)
+                        else -> HistoryTab(vm)
                     }
                 }
             }
@@ -177,12 +191,17 @@ fun GaugeApp(vm: MainViewModel) {
 }
 
 @Composable
-private fun Header(conn: ConnState) {
+private fun Header(conn: ConnState, onSettings: (() -> Unit)? = null, back: (() -> Unit)? = null) {
     Row(
-        Modifier.fillMaxWidth().background(Bg).padding(horizontal = 20.dp, vertical = 14.dp),
+        Modifier.fillMaxWidth().background(Color(0xFF0A1A3D)).padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("TT GAUGE", color = TextC, fontSize = 22.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
+        if (back != null) {
+            IconButton(onClick = back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Natrag", tint = TextC) }
+            Text("Postavke", color = TextC, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        } else {
+            Text("TT Gauge", color = TextC, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        }
         Spacer(Modifier.weight(1f))
         val (txt, col) = when (conn) {
             ConnState.READY -> "Spojeno" to Blue
@@ -200,11 +219,14 @@ private fun Header(conn: ConnState) {
             Spacer(Modifier.width(6.dp))
             Text(txt, color = col, fontSize = 13.sp)
         }
+        if (onSettings != null) {
+            IconButton(onClick = onSettings) { Icon(Icons.Filled.Settings, "Postavke", tint = TextC) }
+        }
     }
 }
 
 @Composable
-private fun Card(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+fun Card(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     Column(
         modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Panel)
             .border(1.dp, Edge, RoundedCornerShape(20.dp)).padding(18.dp),
@@ -212,7 +234,7 @@ private fun Card(modifier: Modifier = Modifier, content: @Composable () -> Unit)
 }
 
 @Composable
-private fun SectionTitle(t: String) {
+fun SectionTitle(t: String) {
     Text(t.uppercase(), color = Blue, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 2.sp)
     Spacer(Modifier.height(10.dp))
 }
@@ -304,6 +326,23 @@ private fun LiveTab(vm: MainViewModel) {
         if (d.demo) {
             Text("Demo voznja (jos nema podataka iz auta)", color = Sub, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
         }
+        Spacer(Modifier.height(10.dp))
+        val cfgP by vm.config.collectAsState()
+        val customsP by vm.customs.collectAsState()
+        Text("Ekran na zaslonu", color = Sub, fontSize = 12.sp, letterSpacing = 1.sp)
+        Spacer(Modifier.height(6.dp))
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            (cfgP?.order ?: emptyList()).forEach { id ->
+                val name = if (id < 16) PAGE_LABELS_HR.getOrElse(id) { "Ekran $id" } else (customsP[id - 16] ?: "Vlastiti")
+                val sel = d.page == id
+                Text(
+                    name, color = if (sel) Color.White else Sub, fontSize = 14.sp,
+                    modifier = Modifier.clip(RoundedCornerShape(50)).background(if (sel) Blue else Panel)
+                        .border(1.dp, if (sel) Blue else Edge, RoundedCornerShape(50))
+                        .clickable { vm.showPage(id) }.padding(horizontal = 14.dp, vertical = 8.dp),
+                )
+            }
+        }
         Spacer(Modifier.height(12.dp))
         val stats = listOf(
             "Brzina" to "${d.speedKmh.roundToInt()} km/h",
@@ -350,28 +389,9 @@ private fun PagesTab(vm: MainViewModel, onEdit: (Int, ScreenDef) -> Unit) {
 
     var order by remember(cfg, customs) { mutableStateOf(c.order.filter { it in allIds }) }
     var hidden by remember(cfg, customs) { mutableStateOf(allIds.filter { it !in c.order }) }
-    var day by remember(cfg) { mutableFloatStateOf(c.day.toFloat()) }
-    var night by remember(cfg) { mutableFloatStateOf(c.night.toFloat()) }
     val dirty = order != c.order
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
-        Card {
-            SectionTitle("Svjetlina")
-            Text("Danju: ${day.roundToInt()} %", color = TextC)
-            Slider(
-                value = day, onValueChange = { day = it }, valueRange = 5f..100f,
-                onValueChangeFinished = { vm.setBrightness(day.roundToInt(), night.roundToInt()) },
-                colors = SliderDefaults.colors(thumbColor = Blue, activeTrackColor = Blue),
-            )
-            Text("Nocu: ${night.roundToInt()} %", color = TextC)
-            Slider(
-                value = night, onValueChange = { night = it }, valueRange = 5f..100f,
-                onValueChangeFinished = { vm.setBrightness(day.roundToInt(), night.roundToInt()) },
-                colors = SliderDefaults.colors(thumbColor = Blue, activeTrackColor = Blue),
-            )
-            Text("Zaslon sam prelazi s dnevne na nocnu svjetlinu prema izlasku i zalasku sunca.", color = Sub, fontSize = 12.sp)
-        }
-        Spacer(Modifier.height(14.dp))
         Card {
             SectionTitle("Ekrani")
             Button(
@@ -442,22 +462,21 @@ private fun PagesTab(vm: MainViewModel, onEdit: (Int, ScreenDef) -> Unit) {
                 colors = ButtonDefaults.buttonColors(containerColor = Blue), modifier = Modifier.fillMaxWidth(),
             ) { Text("Spremi redoslijed") }
         }
+        Spacer(Modifier.height(14.dp))
+        BootCard(vm)
     }
 }
 
 /* ---------------- Boot slika ---------------- */
 
 @Composable
-private fun BootTab(vm: MainViewModel) {
+private fun BootCard(vm: MainViewModel) {
     val preview by vm.bootPreview.collectAsState()
     val info by vm.info.collectAsState()
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) vm.prepareImage(uri)
     }
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Card {
             SectionTitle("Slika pri paljenju")
             Text(
@@ -474,7 +493,7 @@ private fun BootTab(vm: MainViewModel) {
                 if (bmp != null) {
                     Image(bmp.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                 } else {
-                    Text(if (info?.bootCustom == true) "Vlastita slika\nje postavljena" else "Ugradeni logo", color = Sub, textAlign = TextAlign.Center)
+                    Text(if (info?.bootCustom == true) "Vlastita slika\nje postavljena" else "Animacija paljenja\n(TT)", color = Sub, textAlign = TextAlign.Center)
                 }
             }
             Spacer(Modifier.height(16.dp))
@@ -490,7 +509,7 @@ private fun BootTab(vm: MainViewModel) {
             if (info?.bootCustom == true) {
                 Spacer(Modifier.height(8.dp))
                 TextButton(onClick = { vm.restoreBootLogo() }, modifier = Modifier.fillMaxWidth()) {
-                    Text("Vrati ugradeni logo", color = Sub)
+                    Text("Vrati animaciju paljenja", color = Sub)
                 }
             }
         }
@@ -532,22 +551,23 @@ private fun SystemTab(vm: MainViewModel) {
         Spacer(Modifier.height(14.dp))
         Card {
             SectionTitle("Postavke")
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Demo voznja", color = TextC)
-                    Text("Izmisljeni podaci dok zaslon nije spojen na auto", color = Sub, fontSize = 12.sp)
-                }
-                Switch(
-                    checked = cfg?.demo ?: true, onCheckedChange = { vm.setDemo(it) },
-                    colors = SwitchDefaults.colors(checkedTrackColor = Blue),
-                )
-            }
-            Spacer(Modifier.height(12.dp))
-            OutlinedButton(onClick = { vm.resetBest() }, modifier = Modifier.fillMaxWidth()) { Text("Obrisi rekorde 0-100 / 100-200") }
-            Spacer(Modifier.height(8.dp))
             OutlinedButton(onClick = { vm.syncTimeNow() }, modifier = Modifier.fillMaxWidth()) { Text("Postavi vrijeme s mobitela") }
             Spacer(Modifier.height(8.dp))
             OutlinedButton(onClick = { vm.reboot() }, modifier = Modifier.fillMaxWidth()) { Text("Ponovno pokreni zaslon") }
+        }
+        Spacer(Modifier.height(14.dp))
+        Card {
+            SectionTitle("Karta Hrvatske")
+            Text(
+                "Jedna datoteka (172 MB, OpenStreetMap). Preuzmi je, pa kopiraj ttmap-hr.bin iz Preuzimanja u korijen SD kartice zaslona (citac kartica ili OTG).",
+                color = Sub, fontSize = 12.sp,
+            )
+            Spacer(Modifier.height(8.dp))
+            Button(
+                onClick = { vm.downloadMap() },
+                colors = ButtonDefaults.buttonColors(containerColor = Blue), modifier = Modifier.fillMaxWidth(),
+            ) { Text("Preuzmi kartu") }
+            Text("Karta: \u00A9 OpenStreetMap contributors (ODbL)", color = Edge, fontSize = 11.sp)
         }
         Spacer(Modifier.height(14.dp))
         val aiKey by vm.aiKey.collectAsState()

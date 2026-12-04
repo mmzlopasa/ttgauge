@@ -211,6 +211,12 @@ static void perf_update(lv_timer_t *t)
     }
 }
 
+void ui_perf_bests(uint32_t *a_ms, uint32_t *b_ms)
+{
+    *a_ms = s_a.best_ms;
+    *b_ms = s_b.best_ms;
+}
+
 void ui_perf_reset_best(void)
 {
     s_a.best_ms = 0;
