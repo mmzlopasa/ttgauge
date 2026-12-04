@@ -87,6 +87,8 @@ static void restart_later(uint32_t ms)
     }
 }
 
+static void writer_task(void *arg);
+
 static void begin(kind_t k, uint32_t size)
 {
     if (s_state == S_RX) {
