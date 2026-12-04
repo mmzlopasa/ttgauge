@@ -9,52 +9,49 @@
 
 #include "nvs.h"
 
-/* GHOST: nasa maskota. Neonski duh koji zivi od motora:
- *  - hladno ulje: drhti i trazi da ga zagrijes (COLD OIL / WARM OIL)
- *  - okretaji u crvenom na hladnom ulju: ljut, crven, trese se, minus bodovi
- *  - toplo ulje i puni gas do crvenog: zvjezdice u ocima, ruke gore, prasak i bodovi
+/* GHOST: nasa maskota - mali robot s vizirom koji zivi od motora:
+ *  - hladno ulje: male ledene oci, drhti i trazi da ga zagrijes (COLD OIL / WARM OIL)
+ *  - okretaji u crvenom na hladnom ulju: ljut, crveni vizir, trese se, minus bodovi
+ *  - toplo ulje: sretan, namiguje; puni gas do crvenog: srca/zvjezdice u ocima, prasak, bodovi
  *  - motor ugasen: spava
  * Bodovi, razina, kilometri i medalje se pamte (NVS).
  *
- * Brzina: duh je sastavljen od A8 slika (samo prozirnost) koje zaslon sam oboji,
- * pa je crtanje jednostavno "bojanje kroz masku" - najbrzi nacin na ovom cipu. */
+ * Brzina: glava je jedna gotova slika (RGB565A8), a oci, obrub vizira, vrh antene
+ * i sjena su A8 maske koje zaslon sam oboji - crtanje je samo kopiranje kroz masku. */
 
-/* ---- slike (ghost_img.c, generira tools/ghost/make_ghost.py) ---- */
-LV_IMAGE_DECLARE(ghost_fill0);
-LV_IMAGE_DECLARE(ghost_glow0);
-LV_IMAGE_DECLARE(ghost_line0);
-LV_IMAGE_DECLARE(ghost_fill1);
-LV_IMAGE_DECLARE(ghost_glow1);
-LV_IMAGE_DECLARE(ghost_line1);
-LV_IMAGE_DECLARE(ghost_fill2);
-LV_IMAGE_DECLARE(ghost_glow2);
-LV_IMAGE_DECLARE(ghost_line2);
-LV_IMAGE_DECLARE(ghost_face_normal);
-LV_IMAGE_DECLARE(ghost_face_blink);
-LV_IMAGE_DECLARE(ghost_face_wink);
-LV_IMAGE_DECLARE(ghost_face_happy);
-LV_IMAGE_DECLARE(ghost_face_star);
-LV_IMAGE_DECLARE(ghost_face_angry);
-LV_IMAGE_DECLARE(ghost_face_cold);
-LV_IMAGE_DECLARE(ghost_face_hot);
-LV_IMAGE_DECLARE(ghost_face_sleep);
-LV_IMAGE_DECLARE(ghost_blush);
+/* ---- slike (bot_img.c, generira tools/mascot/make_bot.py) ---- */
+LV_IMAGE_DECLARE(bot_body);
+LV_IMAGE_DECLARE(bot_rim);
+LV_IMAGE_DECLARE(bot_eye_pill);
+LV_IMAGE_DECLARE(bot_eye_small);
+LV_IMAGE_DECLARE(bot_eye_blink);
+LV_IMAGE_DECLARE(bot_eye_happy);
+LV_IMAGE_DECLARE(bot_eye_sleep);
+LV_IMAGE_DECLARE(bot_eye_half);
+LV_IMAGE_DECLARE(bot_eye_heart);
+LV_IMAGE_DECLARE(bot_eye_star);
+LV_IMAGE_DECLARE(bot_eye_angry_l);
+LV_IMAGE_DECLARE(bot_eye_angry_r);
+LV_IMAGE_DECLARE(bot_tip);
+LV_IMAGE_DECLARE(bot_tip_hl);
+LV_IMAGE_DECLARE(bot_shadow);
 
-static const lv_image_dsc_t *const FILL[3] = { &ghost_fill0, &ghost_fill1, &ghost_fill2 };
-static const lv_image_dsc_t *const GLOW[3] = { &ghost_glow0, &ghost_glow1, &ghost_glow2 };
-static const lv_image_dsc_t *const LINE[3] = { &ghost_line0, &ghost_line1, &ghost_line2 };
-
-/* geometrija slika (mora odgovarati make_ghost.py) */
-#define BW 250
-#define BH 280
-#define GCX 125
-#define GCY 128
-#define FW 140
-#define FX 70
-#define FY 40
-#define FACE_X (GCX - FX)
-#define FACE_Y (GCY + 8 - FY)
-#define GHOST_DY 2           /* polozaj duha na zaslonu (od sredine) */
+/* geometrija slika (mora odgovarati make_bot.py) */
+#define BW 236
+#define BH 196
+#define HCX 118
+#define HCY 104
+#define HB 80
+#define VCY (HCY + 4)
+#define EYE_W 64
+#define EYE_H 76
+#define EYE_DX 33
+#define TIP 34
+#define SHW 190
+#define SHH 40
+#define TOP_PAD 64            /* mjesto iznad glave za antenu */
+#define ANT_LEN 44.0f
+#define GHOST_DY 10           /* polozaj glave na zaslonu (od sredine) */
 
 #define FRAME_MS 33
 #define LOGIC_MS 100
@@ -72,19 +69,27 @@ static const lv_image_dsc_t *const LINE[3] = { &ghost_line0, &ghost_line1, &ghos
 typedef enum { M_SLEEP, M_COLD, M_NORMAL, M_HAPPY, M_EXCITED, M_ANGRY, M_HOT } mood_t;
 
 typedef struct {
-    uint32_t glow, line;
+    uint32_t eye, rim, tip;
 } pal_t;
 
-static const pal_t PAL_BLUE = { 0x2E7BFF, 0xB4D2FF };   /* maskota ima svoje neonske boje */
-static const pal_t PAL_RED = { 0xFF2D2D, 0xFFB0B0 };
-static const pal_t PAL_ICE = { 0x4F8DFF, 0xD6E6FF };
-static const pal_t PAL_HOT = { 0xFF7A1A, 0xFFD2A8 };
-static const pal_t PAL_SLEEP = { 0x1E4FA8, 0x6F8FC8 };
+static const pal_t PAL_BLUE = { 0x8CCBFF, 0x2E7BFF, 0xFF2D2D };   /* plave oci, crveni vrh antene (R32) */
+static const pal_t PAL_RED = { 0xFF3A3A, 0xFF2D2D, 0xFF2D2D };
+static const pal_t PAL_ICE = { 0xCFE6FF, 0x7FB2FF, 0x9CC8FF };
+static const pal_t PAL_HOT = { 0xFFA040, 0xFF7A1A, 0xFF7A1A };
+static const pal_t PAL_SLEEP = { 0x3F6FC0, 0x1E3F80, 0x5A2020 };
+static const pal_t PAL_LOVE = { 0xFF5C8A, 0xFF5C8A, 0xFF2D2D };
+static const pal_t PAL_STAR = { 0xFFD050, 0xFFB020, 0xFF2D2D };
 
 /* ---- objekti ---- */
 static lv_obj_t *s_scr;
 static lv_obj_t *s_ghost;
-static lv_obj_t *s_glow, *s_fill, *s_line, *s_face, *s_blush;
+static lv_obj_t *s_body, *s_rim, *s_eye[2], *s_stem, *s_tip, *s_tip_hl, *s_shadow;
+static lv_point_precise_t s_stem_pts[2];
+/* antena na opruzi: vrh je u koordinatama zaslona i prati glavu s kasnjenjem */
+static float s_tip_x, s_tip_y, s_tip_vx, s_tip_vy;
+static bool s_tip_init;
+static float s_look, s_look_tgt;
+static uint32_t s_look_next, s_happy_until;
 static lv_obj_t *s_ring_bg, *s_comet[2];
 static lv_obj_t *s_bubble, *s_bubble_lbl, *s_tail;
 static lv_point_precise_t s_tail_pts[3];
@@ -239,7 +244,7 @@ static void burst_step(uint32_t now)
     }
     const float e = 1.0f - (1.0f - k) * (1.0f - k);   /* ease out */
     const lv_opa_t op = (lv_opa_t)(255 * (1.0f - k));
-    const float cx = 233, cy = 233 + GHOST_DY - 10;
+    const float cx = 233, cy = 233 + GHOST_DY;
     for (int i = 0; i < N_RAYS; i++) {
         const float a = (float)i * 2.0f * (float)M_PI / N_RAYS + 0.2f;
         const float r0 = 95 + 40 * e, r1 = 120 + 95 * e;
@@ -502,9 +507,13 @@ static void frame_cb(lv_timer_t *t)
         dy = 7.0f * sinf(ts * 2.4f);
         break;
     }
-    lv_obj_align(s_ghost, LV_ALIGN_CENTER, (int32_t)lroundf(dx), GHOST_DY + (int32_t)lroundf(dy));
+    lv_obj_align(s_ghost, LV_ALIGN_CENTER, (int32_t)lroundf(dx), GHOST_DY - TOP_PAD / 2 + (int32_t)lroundf(dy));
+    (void)frame;
 
-    /* boje */
+    /* sjena: manja i blijeda kad je glava visoko */
+    lv_obj_set_style_image_opa(s_shadow, (lv_opa_t)(200 - (int)(dy < 0 ? -dy * 6 : 0) - (s_mood == M_SLEEP ? 60 : 0)), 0);
+
+    /* boje po raspolozenju */
     const pal_t *p = &PAL_BLUE;
     if (s_mood == M_ANGRY) {
         p = &PAL_RED;
@@ -514,61 +523,130 @@ static void frame_cb(lv_timer_t *t)
         p = &PAL_HOT;
     } else if (s_mood == M_SLEEP) {
         p = &PAL_SLEEP;
+    } else if (s_mood == M_EXCITED) {
+        p = ((now / 600) % 2) ? &PAL_LOVE : &PAL_STAR;
     }
-    set_src_if(s_glow, GLOW[frame]);
-    set_src_if(s_fill, FILL[frame]);
-    set_src_if(s_line, LINE[frame]);
-    set_col(s_glow, p->glow);
-    set_col(s_line, p->line);
+    set_col(s_rim, p->rim);
+    set_col(s_eye[0], p->eye);
+    set_col(s_eye[1], p->eye);
+    set_col(s_tip, p->tip);
 
-    /* lice: treptanje, namigivanje */
+    /* vrh antene: tihi puls, kod ljutnje brzo trepce */
+    lv_opa_t top = 255;
+    if (s_mood == M_ANGRY) {
+        top = ((now / 120) % 2) ? 255 : 90;
+    } else if (s_mood == M_SLEEP) {
+        top = (lv_opa_t)(110 + 60 * sinf(ts * 1.2f));
+    } else {
+        top = (lv_opa_t)(205 + 50 * sinf(ts * 2.0f));
+    }
+    lv_obj_set_style_image_opa(s_tip, top, 0);
+
+    /* antena: opruga (vrh kasni za glavom i njise se) */
+    {
+        /* polozaj glave na zaslonu izracunat iz istog pomaka kao lv_obj_align gore */
+        const float ox = 233.0f - BW / 2.0f + dx, oy = 233.0f - (BH + TOP_PAD) / 2.0f + GHOST_DY - TOP_PAD / 2 + dy;
+        const float bx = ox + HCX, by = oy + TOP_PAD + HCY - HB + 1;
+        float lean = 5.0f + 2.5f * sinf(ts * 1.7f);
+        if (s_mood == M_ANGRY) {
+            lean += (float)((int)(rnd() % 9) - 4);
+        }
+        const float tx = bx + lean, ty = by - ANT_LEN;
+        if (!s_tip_init) {
+            s_tip_x = tx;
+            s_tip_y = ty;
+            s_tip_init = true;
+        }
+        const float k = 0.22f, damp = 0.72f;
+        s_tip_vx = (s_tip_vx + (tx - s_tip_x) * k) * damp;
+        s_tip_vy = (s_tip_vy + (ty - s_tip_y) * k) * damp;
+        s_tip_x += s_tip_vx;
+        s_tip_y += s_tip_vy;
+        /* duljina antene ostaje ista */
+        float vx = s_tip_x - bx, vy = s_tip_y - by;
+        const float len = sqrtf(vx * vx + vy * vy);
+        if (len > 1.0f) {
+            vx = vx / len * ANT_LEN;
+            vy = vy / len * ANT_LEN;
+            s_tip_x = bx + vx;
+            s_tip_y = by + vy;
+        }
+        const float lx = HCX + vx, ly = TOP_PAD + HCY - HB + 1 + vy;
+        s_stem_pts[0].x = HCX;
+        s_stem_pts[0].y = TOP_PAD + HCY - HB + 3;
+        s_stem_pts[1].x = lx;
+        s_stem_pts[1].y = ly + 5;
+        lv_line_set_points(s_stem, s_stem_pts, 2);
+        lv_obj_set_pos(s_tip, (int32_t)lroundf(lx) - TIP / 2, (int32_t)lroundf(ly) - TIP / 2);
+        lv_obj_set_pos(s_tip_hl, (int32_t)lroundf(lx) - TIP / 2, (int32_t)lroundf(ly) - TIP / 2);
+    }
+
+    /* oci: gledanje okolo, treptanje, izrazi */
+    if (now > s_look_next) {
+        const int r = (int)(rnd() % 5);
+        s_look_tgt = r == 0 ? -7.0f : r == 1 ? 7.0f : 0.0f;
+        s_look_next = now + 1500 + rnd() % 2500;
+    }
+    if (s_mood == M_ANGRY || s_mood == M_SLEEP || s_mood == M_EXCITED) {
+        s_look_tgt = 0;
+    }
+    s_look += (s_look_tgt - s_look) * 0.25f;
+
     if (now > s_next_blink) {
-        s_blink_until = now + 130;
+        s_blink_until = now + 120;
         s_next_blink = now + 2200 + rnd() % 3000;
-        if (s_mood == M_HAPPY && rnd() % 4 == 0) {
-            s_wink_until = now + 700;
+        if (s_mood == M_HAPPY) {
+            const uint32_t r = rnd() % 3;
+            if (r == 0) {
+                s_wink_until = now + 650;
+            } else if (r == 1) {
+                s_happy_until = now + 1400;
+            }
         }
     }
-    const void *face = &ghost_face_normal;
-    bool blush = false;
+    const void *e0 = &bot_eye_pill, *e1 = &bot_eye_pill;
     switch (s_mood) {
     case M_SLEEP:
-        face = &ghost_face_sleep;
+        e0 = e1 = &bot_eye_sleep;
         break;
     case M_COLD:
-        face = &ghost_face_cold;
+        e0 = e1 = &bot_eye_small;
         break;
     case M_ANGRY:
-        face = &ghost_face_angry;
+        e0 = &bot_eye_angry_l;
+        e1 = &bot_eye_angry_r;
         break;
     case M_HOT:
-        face = &ghost_face_hot;
+        e0 = e1 = &bot_eye_half;
         break;
     case M_EXCITED:
-        face = &ghost_face_star;
-        blush = true;
+        e0 = e1 = ((now / 600) % 2) ? (const void *)&bot_eye_heart : (const void *)&bot_eye_star;
         break;
     case M_HAPPY:
-        face = now < s_wink_until ? (const void *)&ghost_face_wink : (const void *)&ghost_face_happy;
-        blush = true;
+        if (now < s_wink_until) {
+            e0 = &bot_eye_happy;
+        } else if (now < s_happy_until) {
+            e0 = e1 = &bot_eye_happy;
+        }
         break;
     default:
-        face = &ghost_face_normal;
         break;
     }
-    if (now < s_blink_until && (s_mood == M_NORMAL || s_mood == M_COLD || s_mood == M_HOT)) {
-        face = &ghost_face_blink;
+    if (now < s_blink_until && (e0 == &bot_eye_pill || e0 == &bot_eye_small || e0 == &bot_eye_half)) {
+        e0 = e1 = &bot_eye_blink;
     }
-    set_src_if(s_face, face);
-    if (blush) {
-        lv_obj_remove_flag(s_blush, LV_OBJ_FLAG_HIDDEN);
-    } else {
-        lv_obj_add_flag(s_blush, LV_OBJ_FLAG_HIDDEN);
-    }
+    set_src_if(s_eye[0], e0);
+    set_src_if(s_eye[1], e1);
+    /* srca i zvjezdice malo "pulsiraju" gore-dolje */
+    const int32_t ey = TOP_PAD + VCY - EYE_H / 2 + (s_mood == M_EXCITED ? (int32_t)(2.0f * sinf(ts * 12.0f)) : 0)
+                       + (s_mood == M_COLD ? 2 : 0);
+    const int32_t lk = (int32_t)lroundf(s_look);
+    lv_obj_set_pos(s_eye[0], HCX - EYE_DX - EYE_W / 2 + lk, ey);
+    lv_obj_set_pos(s_eye[1], HCX + EYE_DX - EYE_W / 2 + lk, ey);
 
     /* spavanje: Zzz */
     if (s_mood == M_SLEEP && now > s_bubble_until) {
-        bubble_show("Zzz", 2500, PAL_SLEEP.line);
+        bubble_show("Zzz", 2500, 0x6F8FC8);
     }
     if (now > s_bubble_until) {
         bubble_hide();
@@ -674,18 +752,34 @@ lv_obj_t *ui_ghost_create(void)
         s_spark[i] = o;
     }
 
-    /* duh */
+    /* sjena na "podu" (ne pomice se s glavom) */
+    s_shadow = a8(s_scr, &bot_shadow, 0x2A3348, 0, 0);
+    lv_obj_align(s_shadow, LV_ALIGN_CENTER, 0, GHOST_DY + HB + 22);
+
+    /* robot */
     s_ghost = lv_obj_create(s_scr);
     lv_obj_remove_style_all(s_ghost);
-    lv_obj_set_size(s_ghost, BW, BH);
-    lv_obj_align(s_ghost, LV_ALIGN_CENTER, 0, GHOST_DY);
+    lv_obj_set_size(s_ghost, BW, BH + TOP_PAD);
+    lv_obj_align(s_ghost, LV_ALIGN_CENTER, 0, GHOST_DY - TOP_PAD / 2);
     lv_obj_remove_flag(s_ghost, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
-    s_glow = a8(s_ghost, &ghost_glow0, UI_BLUE, 0, 0);
-    s_fill = a8(s_ghost, &ghost_fill0, 0x000000, 0, 0);
-    s_line = a8(s_ghost, &ghost_line0, PAL_BLUE.line, 0, 0);
-    s_face = a8(s_ghost, &ghost_face_normal, UI_TEXT, FACE_X, FACE_Y);
-    s_blush = a8(s_ghost, &ghost_blush, 0xFF6FA0, FACE_X, FACE_Y + FY + 6);
-    lv_obj_add_flag(s_blush, LV_OBJ_FLAG_HIDDEN);
+    s_stem = lv_line_create(s_ghost);
+    lv_obj_set_style_line_width(s_stem, 4, 0);
+    lv_obj_set_style_line_rounded(s_stem, true, 0);
+    lv_obj_set_style_line_color(s_stem, lv_color_hex(0xA9B0BE), 0);
+    s_stem_pts[0].x = HCX;
+    s_stem_pts[0].y = TOP_PAD + HCY - HB + 3;
+    s_stem_pts[1].x = HCX + 5;
+    s_stem_pts[1].y = TOP_PAD + HCY - HB - (int)ANT_LEN;
+    lv_line_set_points(s_stem, s_stem_pts, 2);
+    s_body = lv_image_create(s_ghost);
+    lv_image_set_src(s_body, &bot_body);
+    lv_obj_set_pos(s_body, 0, TOP_PAD);
+    lv_obj_remove_flag(s_body, LV_OBJ_FLAG_CLICKABLE);
+    s_rim = a8(s_ghost, &bot_rim, PAL_BLUE.rim, 0, TOP_PAD);
+    s_eye[0] = a8(s_ghost, &bot_eye_pill, PAL_BLUE.eye, HCX - EYE_DX - EYE_W / 2, TOP_PAD + VCY - EYE_H / 2);
+    s_eye[1] = a8(s_ghost, &bot_eye_pill, PAL_BLUE.eye, HCX + EYE_DX - EYE_W / 2, TOP_PAD + VCY - EYE_H / 2);
+    s_tip = a8(s_ghost, &bot_tip, PAL_BLUE.tip, HCX + 5 - TIP / 2, TOP_PAD + HCY - HB - (int)ANT_LEN - TIP / 2);
+    s_tip_hl = a8(s_ghost, &bot_tip_hl, 0xFFFFFF, HCX + 5 - TIP / 2, TOP_PAD + HCY - HB - (int)ANT_LEN - TIP / 2);
 
     /* podaci oko duha */
     small(s_scr, "LEVEL", 0, -196);
@@ -711,7 +805,7 @@ lv_obj_t *ui_ghost_create(void)
     lv_obj_set_style_pad_hor(s_bubble, 12, 0);
     lv_obj_set_style_pad_ver(s_bubble, 7, 0);
     lv_obj_remove_flag(s_bubble, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_align(s_bubble, LV_ALIGN_CENTER, -118, -112);
+    lv_obj_align(s_bubble, LV_ALIGN_CENTER, -128, -128);
     s_bubble_lbl = lv_label_create(s_bubble);
     lv_obj_set_style_text_font(s_bubble_lbl, &font_txt_b, 0);
     lv_obj_set_style_text_color(s_bubble_lbl, lv_color_hex(UI_TEXT), 0);
@@ -720,11 +814,11 @@ lv_obj_t *ui_ghost_create(void)
     lv_label_set_text(s_bubble_lbl, "");
     s_tail = lv_line_create(s_scr);
     s_tail_pts[0].x = 233 - 112;
-    s_tail_pts[0].y = 233 - 88;
+    s_tail_pts[0].y = 233 - 104;
     s_tail_pts[1].x = 233 - 96;
-    s_tail_pts[1].y = 233 - 68;
+    s_tail_pts[1].y = 233 - 84;
     s_tail_pts[2].x = 233 - 96;
-    s_tail_pts[2].y = 233 - 88;
+    s_tail_pts[2].y = 233 - 104;
     lv_line_set_points(s_tail, s_tail_pts, 2);
     lv_obj_set_style_line_width(s_tail, 3, 0);
     lv_obj_set_style_line_rounded(s_tail, true, 0);
