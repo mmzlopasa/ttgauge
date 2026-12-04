@@ -17,3 +17,4 @@ bool xfer_cmd(const char *s);                 /* true ako je naredba prepoznata 
 void xfer_data(const uint8_t *d, size_t n);
 char *xfer_status_json(void);                 /* malloc, oslobodi s free/cJSON_free */
 bool xfer_active(void);
+void xfer_init(void);                         /* pri paljenju: prsten + nit za upis */

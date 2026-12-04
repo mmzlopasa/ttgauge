@@ -107,6 +107,9 @@ data class GaugeInfo(
     val wifiErr: String = "",
     val heap: Int = 0,
     val xfer: Boolean = false,
+    val gpsPresent: Boolean = false,
+    val gpsFix: Boolean = false,
+    val gpsDiag: String = "",
 ) {
     companion object {
         fun parse(s: String): GaugeInfo? = runCatching {
@@ -124,6 +127,9 @@ data class GaugeInfo(
                 wifiErr = w.optString("err"),
                 heap = o.optInt("heap"),
                 xfer = o.optInt("xfer") >= 1,
+                gpsPresent = o.optJSONObject("gps")?.optBoolean("present") ?: false,
+                gpsFix = o.optJSONObject("gps")?.optBoolean("fix") ?: false,
+                gpsDiag = o.optJSONObject("gps")?.optString("diag") ?: "",
             )
         }.getOrNull()
     }

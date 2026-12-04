@@ -73,11 +73,10 @@ private enum class Part(val label: String) {
 
 /** Isti izgled kao na zaslonu: segmentirani luk s prijelazom boja, crvena zona, broj, naslov, stupanj. */
 @Composable
-private fun ThemePreview(t: GaugeTheme, frac: Float, selected: Part?, onTap: (Part) -> Unit, modifier: Modifier = Modifier) {
-    Canvas(
-        modifier
-            .aspectRatio(1f)
-            .pointerInput(t) {
+private fun ThemePreview(
+    t: GaugeTheme, frac: Float, selected: Part?, onTap: ((Part) -> Unit)?, modifier: Modifier = Modifier, screen: Int = 0,
+) {
+    val tapMod = if (onTap == null) Modifier else Modifier.pointerInput(t, screen) {
                 detectTapGestures { p ->
                     val cx = size.width / 2f
                     val cy = size.height / 2f
@@ -92,10 +91,10 @@ private fun ThemePreview(t: GaugeTheme, frac: Float, selected: Part?, onTap: (Pa
                         p.y < cy - r * 0.42f -> Part.TITLE
                         else -> Part.VALUE
                     }
-                    onTap(part)
+                    onTap?.invoke(part)
                 }
-            },
-    ) {
+            }
+    Canvas(modifier.aspectRatio(1f).then(tapMod)) {
         val r = size.minDimension / 2f
         val c = Offset(size.width / 2f, size.height / 2f)
         drawCircle(Color.Black, r, c)
@@ -154,17 +153,50 @@ private fun ThemePreview(t: GaugeTheme, frac: Float, selected: Part?, onTap: (Pa
             nc.drawText(s, x, y, p)
         }
         val textCol = rgb(t.text)
-        txt("ENGINE", c.x, c.y - r * 0.50f, r * 0.10f, accent, true)
-        txt("${(frac * 7000 / 10).roundToInt() * 10}", c.x, c.y - r * 0.02f, r * 0.42f, if (frac >= 6200f / 7000f) warn else textCol, true)
-        txt("RPM", c.x, c.y + r * 0.13f, r * 0.07f, Color(0xFF8A93A6), false)
-        // stupanj u zaobljenom kvadratu
-        val gw = r * 0.40f
-        val gh = r * 0.43f
-        drawRoundRect(
-            accent, topLeft = Offset(c.x - gw / 2, c.y + r * 0.22f), size = androidx.compose.ui.geometry.Size(gw, gh),
-            cornerRadius = androidx.compose.ui.geometry.CornerRadius(r * 0.09f), style = Stroke(r * 0.017f),
-        )
-        txt("3", c.x, c.y + r * 0.22f + gh * 0.78f, r * 0.30f, textCol, true)
+        val dim = Color(0xFF8A93A6)
+        val light = rgb(t.light)
+        when (screen) {
+            0 -> {
+                txt("ENGINE", c.x, c.y - r * 0.50f, r * 0.10f, accent, true)
+                txt("${(frac * 7000 / 10).roundToInt() * 10}", c.x, c.y - r * 0.02f, r * 0.42f, if (frac >= 6200f / 7000f) warn else textCol, true)
+                txt("RPM", c.x, c.y + r * 0.13f, r * 0.07f, dim, false)
+                val gw = r * 0.40f
+                val gh = r * 0.43f
+                drawRoundRect(
+                    accent, topLeft = Offset(c.x - gw / 2, c.y + r * 0.22f), size = androidx.compose.ui.geometry.Size(gw, gh),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(r * 0.09f), style = Stroke(r * 0.017f),
+                )
+                txt("3", c.x, c.y + r * 0.22f + gh * 0.78f, r * 0.30f, textCol, true)
+            }
+            1 -> {
+                txt("CLOCK", c.x, c.y - r * 0.50f, r * 0.10f, accent, true)
+                txt("14:32", c.x, c.y + r * 0.08f, r * 0.36f, textCol, true)
+                txt("FRI  4 DEC", c.x, c.y + r * 0.28f, r * 0.08f, light, false)
+                txt("OIL 92\u00B0", c.x, c.y + r * 0.50f, r * 0.08f, dim, false)
+            }
+            2 -> {
+                txt("TEMPS", c.x, c.y - r * 0.50f, r * 0.10f, accent, true)
+                listOf(Triple("OIL", "104", 0.72f), Triple("WATER", "90", 0.55f)).forEachIndexed { i, (n, v, f) ->
+                    val y = c.y - r * 0.18f + i * r * 0.40f
+                    txt(n, c.x - r * 0.30f, y, r * 0.07f, dim, false)
+                    txt("$v\u00B0", c.x + r * 0.28f, y, r * 0.15f, if (i == 0 && f > 0.7f) warn else textCol, true)
+                    val bw = r * 1.0f
+                    drawRoundRect(Color(0xFF161D2E), Offset(c.x - bw / 2, y + r * 0.06f), androidx.compose.ui.geometry.Size(bw, r * 0.05f),
+                        androidx.compose.ui.geometry.CornerRadius(r * 0.03f))
+                    drawRoundRect(if (i == 0 && f > 0.7f) warn else accent, Offset(c.x - bw / 2, y + r * 0.06f),
+                        androidx.compose.ui.geometry.Size(bw * f, r * 0.05f), androidx.compose.ui.geometry.CornerRadius(r * 0.03f))
+                }
+            }
+            else -> {
+                txt("LIVE DATA", c.x, c.y - r * 0.50f, r * 0.10f, accent, true)
+                listOf("13.9" to "VOLT", "21" to "IAT \u00B0C", "0.98" to "LAMBDA", "6.4" to "IGN \u00B0").forEachIndexed { i, (v, n) ->
+                    val x = c.x + (if (i % 2 == 0) -1 else 1) * r * 0.30f
+                    val y = c.y - r * 0.05f + (i / 2) * r * 0.42f
+                    txt(v, x, y, r * 0.20f, textCol, true)
+                    txt(n, x, y + r * 0.10f, r * 0.06f, light, false)
+                }
+            }
+        }
     }
 }
 
@@ -244,6 +276,7 @@ fun LookTab(vm: MainViewModel) {
     val saved = cfg?.theme ?: GaugeTheme()
     var t by remember(saved) { mutableStateOf(saved) }
     var part by remember { mutableStateOf<Part?>(null) }
+    var screen by remember { mutableStateOf(0) }
     var picking by remember { mutableStateOf<Pair<String, (Int) -> Unit>?>(null) }
     var startColor by remember { mutableStateOf(0) }
     val live by vm.live.collectAsState()
@@ -270,10 +303,23 @@ fun LookTab(vm: MainViewModel) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         val frac = ((live?.rpm ?: 5530) / 7000f).coerceIn(0.05f, 1f)
         Box(Modifier.fillMaxWidth().padding(horizontal = 30.dp), contentAlignment = Alignment.Center) {
-            ThemePreview(t, frac, part, { openPart(it) }, Modifier.fillMaxWidth())
+            ThemePreview(t, frac, part, { openPart(it) }, Modifier.fillMaxWidth(), screen = screen)
         }
-        Spacer(Modifier.height(12.dp))
-        Text("Tap a part of the dial to edit it.", color = TextC, fontSize = 17.sp)
+        Spacer(Modifier.height(10.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("Engine", "Clock", "Temps", "Data").forEachIndexed { i, n ->
+                val sel = screen == i
+                Box(
+                    Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
+                        .background(if (sel) Blue.copy(alpha = 0.25f) else Color.Transparent)
+                        .border(1.dp, if (sel) Blue else Edge, RoundedCornerShape(12.dp))
+                        .clickable { screen = i }.padding(vertical = 9.dp),
+                    contentAlignment = Alignment.Center,
+                ) { Text(n, color = if (sel) TextC else Sub, fontSize = 13.sp) }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Text("The look applies to every screen on the gauge. Tap a part of the dial to change its colour.", color = TextC, fontSize = 15.sp)
         Spacer(Modifier.height(14.dp))
 
         Text("Themes", color = TextC, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
@@ -286,7 +332,7 @@ fun LookTab(vm: MainViewModel) {
                         .clickable { t = p.copy(ring = t.ring, segN = t.segN, segW = t.segW, glow = t.glow) }.padding(10.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    ThemePreview(p, 0.8f, null, {}, Modifier.size(86.dp))
+                    ThemePreview(p, 0.8f, null, null, Modifier.size(86.dp), screen = screen)
                     Spacer(Modifier.height(6.dp))
                     Text(name, color = if (sel) TextC else Sub, fontSize = 13.sp)
                 }

@@ -16,5 +16,6 @@ typedef struct {
 } gps_t;
 
 extern volatile gps_t g_gps;
+extern char g_gps_diag[48];   /* stanje veze s modulom, za aplikaciju i zaslon */
 
 void gps_start(void);

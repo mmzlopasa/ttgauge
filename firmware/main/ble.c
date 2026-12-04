@@ -223,16 +223,16 @@ static char *info_json(void)
     cJSON_AddStringToObject(o, "fw", d->version);
     cJSON_AddStringToObject(o, "name", DEV_NAME);
     cJSON_AddNumberToObject(o, "xfer", 1);   /* zna primati datoteke preko Bluetootha */
-    cJSON *pages = cJSON_AddArrayToObject(o, "pages");
-    for (int i = 0; i < UI_PAGE_COUNT; i++) {
-        cJSON_AddItemToArray(pages, cJSON_CreateString(g_page_names[i]));
-    }
     cJSON *w = cJSON_AddObjectToObject(o, "wifi");
     cJSON_AddBoolToObject(w, "on", wifi_srv_is_on());
     cJSON_AddStringToObject(w, "ssid", wifi_srv_ssid());
     cJSON_AddStringToObject(w, "pass", wifi_srv_pass());
     cJSON_AddStringToObject(w, "ip", WIFI_AP_IP);
     cJSON_AddStringToObject(w, "err", wifi_srv_err());
+    cJSON *g = cJSON_AddObjectToObject(o, "gps");
+    cJSON_AddBoolToObject(g, "present", g_gps.present);
+    cJSON_AddBoolToObject(g, "fix", g_gps.fix);
+    cJSON_AddStringToObject(g, "diag", g_gps_diag);
     cJSON_AddNumberToObject(o, "heap", (double)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
     cJSON_AddBoolToObject(o, "boot_custom", access("/data/boot.png", F_OK) == 0);
     cJSON *cus = cJSON_AddArrayToObject(o, "custom");
@@ -684,6 +684,7 @@ static void worker_task(void *param)
 
 void ble_start(void)
 {
+    xfer_init();
     esp_err_t err = nimble_port_init();
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "nimble_port_init: %s", esp_err_to_name(err));

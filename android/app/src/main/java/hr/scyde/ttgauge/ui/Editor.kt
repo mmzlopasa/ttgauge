@@ -230,6 +230,7 @@ fun EditorScreen(vm: MainViewModel, slot: Int, initial: ScreenDef, replaces: Int
                     vm.saveScreen(slot, def, replaces)
                     onClose()
                 },
+                enabled = def.title.isNotBlank(),
                 colors = ButtonDefaults.buttonColors(containerColor = Blue),
             ) { Text("Send to gauge") }
         }
@@ -278,7 +279,7 @@ fun EditorScreen(vm: MainViewModel, slot: Int, initial: ScreenDef, replaces: Int
                 label = { Text("Title") }, singleLine = true, modifier = Modifier.fillMaxWidth(), colors = fieldColors(),
             )
             Spacer(Modifier.height(12.dp))
-            Text("IKONA", color = Sub, fontSize = 11.sp, letterSpacing = 1.sp)
+            Text("ICON", color = Sub, fontSize = 11.sp, letterSpacing = 1.sp)
             Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 ICON_VECTORS.take(10).forEachIndexed { i, v -> IconChip(v, def.icon == i) { def = def.copy(icon = i) } }
             }
@@ -286,7 +287,7 @@ fun EditorScreen(vm: MainViewModel, slot: Int, initial: ScreenDef, replaces: Int
                 ICON_VECTORS.drop(10).forEachIndexed { j, v -> IconChip(v, def.icon == j + 10) { def = def.copy(icon = j + 10) } }
             }
             Spacer(Modifier.height(12.dp))
-            Text("RASPORED", color = Sub, fontSize = 11.sp, letterSpacing = 1.sp)
+            Text("LAYOUT", color = Sub, fontSize = 11.sp, letterSpacing = 1.sp)
             Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 TEMPLATES.forEach { t ->
                     val sel = def.template == t.key
@@ -305,7 +306,7 @@ fun EditorScreen(vm: MainViewModel, slot: Int, initial: ScreenDef, replaces: Int
                     Modifier.fillMaxWidth().padding(vertical = 6.dp).clip(RoundedCornerShape(16.dp)).background(Panel)
                         .border(1.dp, Edge, RoundedCornerShape(16.dp)).padding(12.dp),
                 ) {
-                    Text(if (main) "GLAVNI PODATAK (LUK)" else "PODATAK ${i + 1}", color = Blue, fontSize = 11.sp, letterSpacing = 1.sp)
+                    Text(if (main) "MAIN VALUE (ARC)" else "VALUE ${i + 1}", color = Blue, fontSize = 11.sp, letterSpacing = 1.sp)
                     Spacer(Modifier.height(6.dp))
                     SourcePicker(w.src) { key ->
                         def = def.copy(widgets = def.widgets.toMutableList().also { it[i] = Widget.fromSource(sourceOf(key)) })
@@ -330,7 +331,7 @@ fun EditorScreen(vm: MainViewModel, slot: Int, initial: ScreenDef, replaces: Int
                     }
                 }
             }
-            Text("\"Crveno od\" 0 znaci bez upozorenja.", color = Sub, fontSize = 12.sp)
+            Text("\"Red from\" 0 means no warning.", color = Sub, fontSize = 12.sp)
             Spacer(Modifier.height(24.dp))
         }
     }

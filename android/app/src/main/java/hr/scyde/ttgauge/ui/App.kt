@@ -539,11 +539,11 @@ private fun SystemTab(vm: MainViewModel) {
             SectionTitle("Gauge firmware")
             Row {
                 Column(Modifier.weight(1f)) {
-                    Text("NA ZASLONU", color = Sub, fontSize = 11.sp)
+                    Text("ON GAUGE", color = Sub, fontSize = 11.sp)
                     Text(current, color = TextC, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
                 }
                 Column(Modifier.weight(1f)) {
-                    Text("NAJNOVIJA", color = Sub, fontSize = 11.sp)
+                    Text("LATEST", color = Sub, fontSize = 11.sp)
                     Text(latest?.version ?: "...", color = if (newer) BlueLight else TextC, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
@@ -554,6 +554,22 @@ private fun SystemTab(vm: MainViewModel) {
                 modifier = Modifier.fillMaxWidth(),
             ) { Text(if (newer) "Update gauge" else "Reinstall") }
             Text("Updates go over Bluetooth (no WiFi) and take 1-2 minutes. Keep the phone close to the gauge.", color = Sub, fontSize = 12.sp)
+        }
+        Spacer(Modifier.height(14.dp))
+        Card {
+            SectionTitle("GPS")
+            val gi = info
+            val (stTxt, stCol) = when {
+                gi == null -> "Unknown" to Sub
+                gi.gpsFix -> "Position fix" to Color(0xFF2FD66B)
+                gi.gpsPresent -> "Module OK, searching for satellites" to Color(0xFFFFB020)
+                else -> "Module not answering" to Red
+            }
+            Text(stTxt, color = stCol, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+            if (!gi?.gpsDiag.isNullOrBlank()) Text("Diagnostics: ${gi?.gpsDiag}", color = Sub, fontSize = 12.sp)
+            Text("First fix outdoors can take 1-3 minutes. The antenna needs a view of the sky (not under metal).", color = Sub, fontSize = 12.sp)
+            Spacer(Modifier.height(6.dp))
+            OutlinedButton(onClick = { vm.refreshInfo() }, modifier = Modifier.fillMaxWidth()) { Text("Refresh", color = TextC) }
         }
         Spacer(Modifier.height(14.dp))
         Card {

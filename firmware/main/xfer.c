@@ -11,6 +11,9 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "freertos/semphr.h"
+#include "freertos/idf_additions.h"
+#include "esp_heap_caps.h"
 
 static const char *TAG = "xfer";
 
@@ -21,8 +24,21 @@ typedef enum { K_NONE, K_FW, K_BOOT } kind_t;
 typedef enum { S_IDLE, S_RX, S_OK, S_ERR } state_t;
 
 static kind_t s_kind;
-static state_t s_state;
-static uint32_t s_size, s_off;
+static volatile state_t s_state;
+static uint32_t s_size;
+static volatile uint32_t s_off;      /* zapisano u flash / datoteku */
+static volatile uint32_t s_rx;       /* primljeno preko Bluetootha */
+static volatile bool s_end_req;
+
+/* Bluetooth samo sprema u prsten (PSRAM), zasebna nit pise u flash:
+ * brisanje sektora tako nikad ne koci Bluetooth vezu. */
+#define RING_SZ (96 * 1024)
+static uint8_t *s_ring;
+static volatile uint32_t s_head, s_tail;   /* head = upis (BT), tail = citanje (pisac) */
+static TaskHandle_t s_writer;
+static SemaphoreHandle_t s_mtx;   /* Bluetooth i pisac ne diraju OTA istovremeno */
+#define LOCK()   xSemaphoreTakeRecursive(s_mtx, portMAX_DELAY)
+#define UNLOCK() xSemaphoreGiveRecursive(s_mtx)
 static char s_err[48];
 static esp_ota_handle_t s_ota;
 static const esp_partition_t *s_part;
@@ -45,6 +61,14 @@ static void fail(const char *why)
     s_state = S_ERR;
 }
 
+/* Greska u Bluetooth niti: samo se zabiljezi, OTA zatvara pisac (pod kljucem) */
+static volatile bool s_fail_req;
+static void fail_req(const char *why)
+{
+    snprintf(s_err, sizeof(s_err), "%s", why);
+    s_fail_req = true;
+}
+
 static void restart_cb(void *arg)
 {
     (void)arg;
@@ -65,35 +89,39 @@ static void restart_later(uint32_t ms)
 static void begin(kind_t k, uint32_t size)
 {
     if (s_state == S_RX) {
-        fail("prekinut prethodni prijenos");
+        fail("previous transfer aborted");
     }
     s_err[0] = 0;
     s_off = 0;
+    s_rx = 0;
+    s_head = s_tail = 0;
+    s_end_req = false;
+    s_fail_req = false;
     s_size = size;
     s_kind = k;
     if (k == K_FW) {
         s_part = esp_ota_get_next_update_partition(NULL);
         if (!s_part) {
-            fail("nema OTA particije");
+            fail("no OTA partition");
             return;
         }
         if (size == 0 || size > s_part->size) {
-            fail("firmware je prevelik");
+            fail("firmware too large");
             return;
         }
         /* brise se usput, sektor po sektor (bez dugog cekanja na pocetku) */
         if (esp_ota_begin(s_part, OTA_WITH_SEQUENTIAL_WRITES, &s_ota) != ESP_OK) {
-            fail("OTA se ne moze pokrenuti");
+            fail("OTA cannot start");
             return;
         }
     } else {
         if (size == 0 || size > 1024 * 1024) {
-            fail("slika je prevelika");
+            fail("image too large");
             return;
         }
         s_f = fopen(BOOT_TMP, "wb");
         if (!s_f) {
-            fail("interna memorija nije spremna");
+            fail("internal storage not ready");
             return;
         }
     }
@@ -101,13 +129,13 @@ static void begin(kind_t k, uint32_t size)
     ESP_LOGI(TAG, "Prijenos %s, %lu B", k == K_FW ? "firmwarea" : "boot slike", (unsigned long)size);
 }
 
-static void end(void)
+static void do_end(void)
 {
     if (s_state != S_RX) {
         return;
     }
     if (s_off != s_size) {
-        fail("nepotpun prijenos");
+        fail("incomplete transfer");
         return;
     }
     if (s_kind == K_FW) {
@@ -115,12 +143,12 @@ static void end(void)
         s_ota = 0;
         if (e != ESP_OK) {
             s_kind = K_NONE;
-            fail(e == ESP_ERR_OTA_VALIDATE_FAILED ? "firmware nije ispravan" : "zavrsetak OTA nije uspio");
+            fail(e == ESP_ERR_OTA_VALIDATE_FAILED ? "invalid firmware" : "OTA finish failed");
             return;
         }
         if (esp_ota_set_boot_partition(s_part) != ESP_OK) {
             s_kind = K_NONE;
-            fail("ne mogu postaviti novi firmware");
+            fail("cannot set new firmware");
             return;
         }
         s_state = S_OK;
@@ -132,7 +160,7 @@ static void end(void)
         s_f = NULL;
         unlink(BOOT_PNG);
         if (rename(BOOT_TMP, BOOT_PNG) != 0) {
-            fail("spremanje slike nije uspjelo");
+            fail("saving image failed");
             return;
         }
         s_state = S_OK;
@@ -143,61 +171,131 @@ static void end(void)
 
 bool xfer_cmd(const char *s)
 {
+    if (!s_mtx) {
+        return false;
+    }
+    LOCK();
+    bool r = true;
     if (strncmp(s, "xfer:fw:", 8) == 0) {
         begin(K_FW, (uint32_t)strtoul(s + 8, NULL, 10));
     } else if (strncmp(s, "xfer:boot:", 10) == 0) {
         begin(K_BOOT, (uint32_t)strtoul(s + 10, NULL, 10));
     } else if (strcmp(s, "xfer:end") == 0) {
-        end();
+        s_end_req = true;   /* pisac zavrsi kad isprazni prsten */
     } else if (strcmp(s, "xfer:abort") == 0) {
         if (s_state == S_RX) {
-            fail("prekinuto");
+            fail("aborted");
         }
         s_state = S_IDLE;
     } else if (strcmp(s, "boot:del") == 0) {
         unlink(BOOT_PNG);
         ESP_LOGI(TAG, "Boot slika obrisana");
     } else {
-        return false;
+        r = false;
     }
-    return true;
+    UNLOCK();
+    return r;
 }
 
 void xfer_data(const uint8_t *d, size_t n)
 {
-    if (s_state != S_RX || n < 4) {
+    if (s_state != S_RX || n < 4 || !s_ring) {
+        return;
+    }
+    if (s_fail_req) {
         return;
     }
     const uint32_t off = d[0] | (d[1] << 8) | (d[2] << 16) | ((uint32_t)d[3] << 24);
     d += 4;
     n -= 4;
-    if (off != s_off) {
-        fail("izgubljen paket");
+    if (off != s_rx) {
+        fail_req("packet lost");
         return;
     }
-    if (s_off + n > s_size) {
-        fail("previse podataka");
+    if (s_rx + n > s_size) {
+        fail_req("too much data");
         return;
     }
-    if (s_kind == K_FW) {
-        if (esp_ota_write(s_ota, d, n) != ESP_OK) {
-            fail("upis u flash nije uspio");
-            return;
+    const uint32_t used = s_head - s_tail;
+    if (used + n > RING_SZ) {
+        fail_req("gauge buffer overflow");
+        return;
+    }
+    for (size_t i = 0; i < n; i++) {
+        s_ring[(s_head + i) % RING_SZ] = d[i];
+    }
+    s_head += n;
+    s_rx += n;
+}
+
+static void writer_task(void *arg)
+{
+    (void)arg;
+    static uint8_t chunk[4096];
+    for (;;) {
+        if (s_state != S_RX) {
+            vTaskDelay(pdMS_TO_TICKS(50));
+            continue;
         }
-    } else if (fwrite(d, 1, n, s_f) != n) {
-        fail("upis slike nije uspio");
-        return;
+        LOCK();
+        if (s_state != S_RX) {
+            UNLOCK();
+            continue;
+        }
+        if (s_fail_req) {
+            char why[48];
+            snprintf(why, sizeof(why), "%s", s_err);
+            fail(why);
+            s_fail_req = false;
+            UNLOCK();
+            continue;
+        }
+        const uint32_t avail = s_head - s_tail;
+        if (avail == 0) {
+            if (s_end_req) {
+                s_end_req = false;
+                do_end();
+            }
+            UNLOCK();
+            vTaskDelay(pdMS_TO_TICKS(5));
+            continue;
+        }
+        const uint32_t n = avail > sizeof(chunk) ? sizeof(chunk) : avail;
+        for (uint32_t i = 0; i < n; i++) {
+            chunk[i] = s_ring[(s_tail + i) % RING_SZ];
+        }
+        bool ok;
+        if (s_kind == K_FW) {
+            ok = esp_ota_write(s_ota, chunk, n) == ESP_OK;
+        } else {
+            ok = s_f && fwrite(chunk, 1, n, s_f) == n;
+        }
+        if (!ok) {
+            fail(s_kind == K_FW ? "flash write failed" : "image write failed");
+        } else {
+            s_tail += n;
+            s_off += n;
+        }
+        UNLOCK();
+        taskYIELD();
     }
-    s_off += n;
+}
+
+void xfer_init(void)
+{
+    s_mtx = xSemaphoreCreateRecursiveMutex();
+    s_ring = heap_caps_malloc(RING_SZ, MALLOC_CAP_SPIRAM);
+    /* stog u internoj memoriji: nit radi s flashom */
+    xTaskCreate(writer_task, "xfer_wr", 4096, NULL, 2, &s_writer);
 }
 
 char *xfer_status_json(void)
 {
     static const char *const ST[] = { "idle", "rx", "ok", "err" };
-    char *b = malloc(128);
+    char *b = malloc(160);
     if (b) {
-        snprintf(b, 128, "{\"st\":\"%s\",\"off\":%lu,\"size\":%lu,\"err\":\"%s\"}", ST[s_state],
-                 (unsigned long)s_off, (unsigned long)s_size, s_err);
+        snprintf(b, 160, "{\"st\":\"%s\",\"off\":%lu,\"rx\":%lu,\"size\":%lu,\"end\":%d,\"err\":\"%s\"}",
+                 ST[s_fail_req ? S_ERR : s_state], (unsigned long)s_off, (unsigned long)s_rx, (unsigned long)s_size, s_end_req ? 1 : 0, s_err);
     }
     return b;
 }

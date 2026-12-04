@@ -87,8 +87,10 @@ static void gps_update(lv_timer_t *t)
         ui_fmt_fixed(la, sizeof(la), (float)fabs(g_gps.lat), 4, false);
         ui_fmt_fixed(lo, sizeof(lo), (float)fabs(g_gps.lon), 4, false);
         lv_snprintf(b, sizeof(b), "%s %s   %s %s", la, g_gps.lat >= 0 ? "N" : "S", lo, g_gps.lon >= 0 ? "E" : "W");
+    } else if (!g_gps.present) {
+        lv_snprintf(b, sizeof(b), "%s", g_gps_diag);   /* zasto nema modula */
     } else {
-        b[0] = 0;
+        lv_snprintf(b, sizeof(b), "%s", g_gps_diag);
     }
     if (strcmp(lv_label_get_text(s_coord), b)) {
         lv_label_set_text(s_coord, b);

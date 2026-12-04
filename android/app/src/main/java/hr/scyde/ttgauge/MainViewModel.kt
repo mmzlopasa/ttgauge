@@ -148,22 +148,34 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun saveScreen(slot: Int, def: ScreenDef, replaces: Int? = null) = viewModelScope.launch {
         val msg = JSONObject().put("op", "set").put("slot", slot).put("def", def.normalized().toJson()).toString()
-        if (msg.toByteArray().size > 510) {
+        if (msg.toByteArray().size > 500) {
             job.value = WorkState("Screen", "Screen description is too long, shorten the labels", error = true)
             return@launch
         }
-        if (ble.writeString(GaugeBle.SCREEN, msg)) {
+        job.value = WorkState("Screen", "Sending to gauge...", null)
+        var ok = false
+        for (attempt in 0 until 3) {
+            if (ble.writeString(GaugeBle.SCREEN, msg)) { ok = true; break }
             delay(400)
-            if (replaces != null) {
-                // ugradeni ekran zamijeni urednim (na istom mjestu u redoslijedu)
-                val order = config.value?.order ?: emptyList()
-                val newOrder = order.map { if (it == replaces) 16 + slot else it }.distinct()
-                ble.writeString(GaugeBle.CONFIG, "{\"order\":[${newOrder.joinToString(",")}]}")
-                delay(300)
-            }
-            refresh()
-        } else {
+        }
+        if (!ok) {
             job.value = WorkState("Screen", "The gauge did not receive the screen", error = true)
+            return@launch
+        }
+        delay(600)
+        if (replaces != null) {
+            // ugradeni ekran zamijeni urednim (na istom mjestu u redoslijedu)
+            val order = config.value?.order ?: emptyList()
+            val newOrder = (if (replaces in order) order.map { if (it == replaces) 16 + slot else it } else order + (16 + slot)).distinct()
+            ble.writeString(GaugeBle.CONFIG, "{\"order\":[${newOrder.joinToString(",")}]}")
+            delay(400)
+        }
+        refresh()
+        if (customs.value.containsKey(slot)) {
+            ble.command("page:${16 + slot}")
+            job.value = WorkState("Screen", "Saved. The gauge now shows the screen.", done = true)
+        } else {
+            job.value = WorkState("Screen", "The gauge did not confirm the screen. Update the gauge firmware and try again.", error = true)
         }
     }
 
@@ -283,6 +295,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         )
     }
 
+    fun refreshInfo() = viewModelScope.launch { refresh() }
     fun showPage(id: Int) = viewModelScope.launch { ble.command("page:$id") }
     fun resetBest() = viewModelScope.launch { ble.command("best:reset") }
     fun reboot() = viewModelScope.launch { ble.command("reboot") }
@@ -335,44 +348,81 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * Svaki paket nosi svoj pomak, pa zaslon odmah prepozna izgubljeni paket.
      */
     private suspend fun sendOverBle(kind: String, data: ByteArray, title: String, label: String) {
-        suspend fun st(): JSONObject =
-            ble.readString(GaugeBle.XFER)?.let { runCatching { JSONObject(it) }.getOrNull() }
-                ?: throw IllegalStateException("The gauge does not answer")
+        /* Status se cita s ponavljanjem: Android ponekad odbije citanje dok
+         * jos salje pakete, a zaslon za vrijeme brisanja flasha kasni. */
+        suspend fun st(): JSONObject {
+            repeat(8) { attempt ->
+                val txt = ble.readString(GaugeBle.XFER)
+                val o = txt?.let { runCatching { JSONObject(it) }.getOrNull() }
+                if (o != null) return o
+                delay(if (attempt < 3) 150L else 600L)
+            }
+            throw IllegalStateException("The gauge does not answer (check that it is powered and close to the phone)")
+        }
         ble.fastLink(true)
         try {
-            delay(300)
+            delay(400)
             if (!ble.command("xfer:$kind:${data.size}")) throw IllegalStateException("The gauge did not receive the command")
+            delay(200)
             st().let { if (it.optString("st") != "rx") throw IllegalStateException(it.optString("err").ifEmpty { "The gauge is not ready" }) }
             val chunk = (ble.mtu - 3 - 4).coerceIn(20, 240)
+            /* Prozor: najvise WINDOW bajtova poslanih a jos nezapisanih na zaslonu */
+            val window = 32 * 1024
             var off = 0
-            var lastCheck = 0
+            var written = 0
             val t0 = System.currentTimeMillis()
             while (off < data.size) {
+                if (off - written >= window) {
+                    var waited = 0
+                    while (true) {
+                        val s = st()
+                        if (s.optString("st") == "err") throw IllegalStateException(s.optString("err").ifEmpty { "Transfer failed" })
+                        written = s.optInt("off", written)
+                        if (off - written < window / 2) break
+                        delay(40)
+                        waited += 40
+                        if (waited > 20_000) throw IllegalStateException("The gauge stopped writing")
+                    }
+                    val secs = (System.currentTimeMillis() - t0) / 1000f
+                    val kbs = if (secs > 0) (off / 1024f / secs).toInt() else 0
+                    job.value = WorkState(title, "$label  ($kbs kB/s)", off.toFloat() / data.size)
+                }
                 val n = minOf(chunk, data.size - off)
                 val pkt = ByteArray(4 + n)
                 pkt[0] = off.toByte(); pkt[1] = (off shr 8).toByte(); pkt[2] = (off shr 16).toByte(); pkt[3] = (off shr 24).toByte()
                 System.arraycopy(data, off, pkt, 4, n)
                 var sent = false
-                for (attempt in 0 until 3) {
+                for (attempt in 0 until 5) {
                     if (ble.writeNoRsp(GaugeBle.XFER, pkt)) { sent = true; break }
-                    delay(50)
+                    delay(80)
                 }
                 if (!sent) throw IllegalStateException("Bluetooth connection lost")
                 off += n
-                if (off - lastCheck >= 64 * 1024 || off == data.size) {
-                    lastCheck = off
-                    val s = st()
-                    if (s.optString("st") == "err") throw IllegalStateException(s.optString("err"))
-                    val secs = (System.currentTimeMillis() - t0) / 1000f
-                    val kbs = if (secs > 0) (off / 1024f / secs).toInt() else 0
-                    job.value = WorkState(title, "$label  ($kbs kB/s)", off.toFloat() / data.size)
-                }
+            }
+            job.value = WorkState(title, "Writing...", 1f)
+            /* pricekaj da zaslon zapise sve primljeno */
+            var waited = 0
+            while (true) {
+                val s = st()
+                if (s.optString("st") == "err") throw IllegalStateException(s.optString("err").ifEmpty { "Transfer failed" })
+                if (s.optInt("off", 0) >= data.size) break
+                delay(100)
+                waited += 100
+                if (waited > 30_000) throw IllegalStateException("The gauge stopped writing")
             }
             job.value = WorkState(title, "Verifying...", 1f)
             ble.command("xfer:end")
-            delay(300)
-            val fin = st()
-            if (fin.optString("st") != "ok") throw IllegalStateException(fin.optString("err").ifEmpty { "Verification failed" })
+            waited = 0
+            while (true) {
+                delay(250)
+                waited += 250
+                val fin = st()
+                when (fin.optString("st")) {
+                    "ok" -> break
+                    "err" -> throw IllegalStateException(fin.optString("err").ifEmpty { "Verification failed" })
+                }
+                if (waited > 30_000) throw IllegalStateException("Verification timed out")
+            }
         } catch (e: Exception) {
             runCatching { ble.command("xfer:abort") }
             throw e
