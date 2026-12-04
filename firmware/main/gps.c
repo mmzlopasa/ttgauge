@@ -9,6 +9,8 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "freertos/idf_additions.h"
+#include "esp_heap_caps.h"
 #include "bsp/esp-bsp.h"
 #include "rtc_pcf85063.h"
 
@@ -19,8 +21,8 @@ static const char *TAG = "gps";
 
 #define ADDR_W     0x50
 #define ADDR_R     0x54
-#define I2C_HZ     100000
-#define MAX_READ   2048
+#define I2C_HZ     400000      /* brzo, da sabirnica (dodir, IMU, sat) ne ceka */
+#define MAX_READ   256         /* najvise po jednom citanju: sabirnica zauzeta ~6 ms */
 #define PERIOD_MS  200
 
 volatile gps_t g_gps;
@@ -192,7 +194,7 @@ static esp_err_t read_chunk(uint8_t *buf, uint32_t *out_len)
         return ESP_OK;
     }
     if (len > MAX_READ) {
-        len = MAX_READ;
+        len = MAX_READ;         /* ostatak ostaje u modulu za sljedece citanje */
     }
     uint8_t q_data[8] = {0x00, 0x20, 0x51, 0xAA};
     memcpy(q_data + 4, &len, 4);
@@ -225,6 +227,10 @@ static void gps_task(void *arg)
             if (len) {
                 feed(buf, len);
             }
+            if (len == MAX_READ) {
+                vTaskDelay(pdMS_TO_TICKS(5));
+                continue;       /* ima jos podataka, citaj odmah dalje */
+            }
         } else if (++errors == 10) {
             ESP_LOGW(TAG, "GPS modul ne odgovara (plocica bez GPS-a?)");
             g_gps.present = false;
@@ -246,5 +252,6 @@ void gps_start(void)
         ESP_LOGW(TAG, "I2C uredaji nisu dodani");
         return;
     }
-    xTaskCreate(gps_task, "gps", 4096, NULL, 2, NULL);
+    /* stog u PSRAM-u: interna memorija ostaje za zaslon, Bluetooth i WiFi */
+    xTaskCreateWithCaps(gps_task, "gps", 4096, NULL, 2, NULL, MALLOC_CAP_SPIRAM);
 }
