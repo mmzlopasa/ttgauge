@@ -181,12 +181,12 @@ static esp_err_t read_chunk(uint8_t *buf, uint32_t *out_len)
 {
     static const uint8_t q_len[] = {0x08, 0x00, 0x51, 0xAA, 0x04, 0x00, 0x00, 0x00};
     uint8_t lenb[4] = {0};
-    esp_err_t e = i2c_master_transmit(s_w, q_len, sizeof(q_len), 100);
+    esp_err_t e = i2c_master_transmit(s_w, q_len, sizeof(q_len), 20);
     if (e != ESP_OK) {
         return e;
     }
     vTaskDelay(pdMS_TO_TICKS(20));
-    e = i2c_master_receive(s_r, lenb, 4, 100);
+    e = i2c_master_receive(s_r, lenb, 4, 20);
     if (e != ESP_OK) {
         return e;
     }
@@ -204,12 +204,12 @@ static esp_err_t read_chunk(uint8_t *buf, uint32_t *out_len)
     uint8_t q_data[8] = {0x00, 0x20, 0x51, 0xAA};
     memcpy(q_data + 4, &len, 4);
     vTaskDelay(pdMS_TO_TICKS(20));
-    e = i2c_master_transmit(s_w, q_data, sizeof(q_data), 100);
+    e = i2c_master_transmit(s_w, q_data, sizeof(q_data), 20);
     if (e != ESP_OK) {
         return e;
     }
     vTaskDelay(pdMS_TO_TICKS(20));
-    e = i2c_master_receive(s_r, buf, len, 500);
+    e = i2c_master_receive(s_r, buf, len, 40);   /* 256 B na 400 kHz = ~6 ms */
     if (e == ESP_OK) {
         *out_len = len;
     }
@@ -222,6 +222,8 @@ static void gps_task(void *arg)
     uint8_t *buf = malloc(MAX_READ);
     int errors = 0;
     uint32_t quiet_ms = 0;      /* koliko dugo nema nijedne ispravne recenice */
+    /* GPS se ne dira dok traje animacija paljenja: sabirnica je tada samo za zaslon */
+    vTaskDelay(pdMS_TO_TICKS(6000));
     for (;;) {
         bool ok = true;
         uint32_t got = 0;

@@ -270,11 +270,11 @@ void ui_intro_start(lv_obj_t *scr, const void *custom_img)
     lv_obj_set_style_arc_opa(hit, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_remove_flag(hit, LV_OBJ_FLAG_CLICKABLE);
     fade(hit, 0);
-    anim(hit, a_opa, 255, 0, 2160, 650, lv_anim_path_ease_out);
+    anim(hit, a_opa, 255, 0, 2160, 380, lv_anim_path_ease_out);
     lv_obj_t *w3 = ring(scr, 3, UI_TEXT);
     anim(w3, a_wave, 250, 1000, 2160, 450, lv_anim_path_ease_out);
     lv_obj_t *flash2 = dot(scr, 466, UI_BLUE);
-    anim(flash2, a_opa, 90, 0, 2160, 380, lv_anim_path_ease_out);
+    anim(flash2, a_opa, 90, 0, 2160, 220, lv_anim_path_ease_out);
 
     if (!custom_img) {
         /* 6) Crta (plava | crvena) i podnaslov (2300 - 3100 ms) */

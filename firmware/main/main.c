@@ -119,6 +119,8 @@ static esp_err_t data_mount(bool format)
 static void data_format_task(void *arg)
 {
     (void)arg;
+    /* tek nakon animacije paljenja: brisanje flasha nakratko koci procesor */
+    vTaskDelay(pdMS_TO_TICKS(8000));
     ESP_LOGI(TAG, "Pripremam internu memoriju za slike...");
     esp_err_t err = data_mount(true);
     ESP_LOGI(TAG, "Interna memorija: %s", esp_err_to_name(err));
@@ -169,7 +171,7 @@ void app_main(void)
     ui_start();   /* sam zakljucava LVGL */
 
     if (!data_ok) {
-        xTaskCreate(data_format_task, "data_fmt", 4096, NULL, 2, NULL);
+        xTaskCreate(data_format_task, "data_fmt", 4096, NULL, 1, NULL);
     }
     ram_log("nakon zaslona");
 }
