@@ -45,7 +45,16 @@ jobs:
           [ -z "$MODE" ] && MODE=test
           python tools/map/render.py --pbf data/croatia.osm.pbf \
             --land data/land-polygons-split-4326/land_polygons.shp --out out --mode "$MODE"
-          ls -la out
+          ls -la out out/preview
+
+      - name: Pregled (grana map-preview)
+        run: |
+          cd out/preview
+          git init -q -b map-preview
+          git config user.name "map-bot"
+          git config user.email "map-bot@users.noreply.github.com"
+          git add -A && git commit -qm "Pregled karte ${{ github.sha }}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" map-preview
 
       - name: Objava (release "map-hr")
         if: github.event.inputs.mode == 'full'
@@ -56,5 +65,5 @@ jobs:
           body: "Karta za TT Gauge. Podaci © OpenStreetMap contributors (ODbL)."
           prerelease: true
           files: |
-            out/ttmap-hr-*.pack
+            out/ttmap-hr.bin
             out/ttmap-hr.txt

@@ -53,17 +53,18 @@ CITIES = [
 
 # Stil (vlastiti tamni radar)
 C = {
-    "sea": (0x1A, 0x33, 0x4F),
-    "land": (0x24, 0x2C, 0x28),
-    "urban": (0x2C, 0x34, 0x30),
-    "green": (0x1F, 0x36, 0x27),
-    "water": (0x1A, 0x33, 0x4F),
-    "minor": (0x5E, 0x68, 0x6E),
-    "tertiary": (0x82, 0x8C, 0x92),
-    "secondary": (0xA8, 0xB0, 0xB6),
-    "primary": (0xD2, 0xD8, 0xDC),
-    "trunk": (0xE8, 0xEC, 0xEE),
-    "motorway": (0xE3, 0xB8, 0x4E),
+    # siva podloga + bijele ceste (cist navigacijski izgled), voda tamna plavo-siva
+    "sea": (0x26, 0x33, 0x40),
+    "land": (0x3A, 0x3E, 0x41),
+    "urban": (0x40, 0x44, 0x47),
+    "green": (0x37, 0x3E, 0x3A),
+    "water": (0x26, 0x33, 0x40),
+    "minor": (0xC9, 0xCD, 0xD1),
+    "tertiary": (0xDD, 0xE0, 0xE3),
+    "secondary": (0xEA, 0xEC, 0xEE),
+    "primary": (0xF3, 0xF4, 0xF5),
+    "trunk": (0xFA, 0xFA, 0xFA),
+    "motorway": (0xFF, 0xFF, 0xFF),
 }
 
 ROAD_CLASS = {
@@ -77,12 +78,12 @@ ROAD_CLASS = {
 ROAD_MINZ = {"motorway": 7, "trunk": 8, "primary": 9, "secondary": 10, "tertiary": 11, "minor": 12}
 # širina linije u pikselima po razini (z: širina); između se interpolira
 ROAD_W = {
-    "motorway": {8: 1.6, 11: 2.4, 13: 4.0, 15: 7.0},
-    "trunk": {8: 1.3, 11: 2.0, 13: 3.6, 15: 6.5},
-    "primary": {9: 1.0, 11: 1.8, 13: 3.2, 15: 6.0},
-    "secondary": {10: 1.0, 12: 1.8, 13: 2.6, 15: 5.0},
-    "tertiary": {11: 0.9, 13: 2.0, 15: 4.2},
-    "minor": {12: 0.7, 13: 1.1, 14: 2.0, 15: 3.2},
+    "motorway": {7: 1.4, 9: 2.0, 11: 3.0, 13: 5.5, 15: 11.0},
+    "trunk": {8: 1.3, 11: 2.6, 13: 4.6, 15: 9.0},
+    "primary": {9: 1.1, 11: 2.2, 13: 4.0, 15: 7.5},
+    "secondary": {10: 1.0, 12: 2.0, 13: 3.2, 15: 6.0},
+    "tertiary": {11: 0.9, 13: 2.4, 15: 5.0},
+    "minor": {12: 0.8, 13: 1.4, 14: 2.4, 15: 4.0},
 }
 ROAD_ORDER = ["minor", "tertiary", "secondary", "primary", "trunk", "motorway"]
 
@@ -375,6 +376,49 @@ def build_pack(name, tiles, outdir, procs):
     return out, total, size
 
 
+PREVIEW_DIR = "out/preview"
+
+
+def build_archive(packs, out_path):
+    """Spaja .pack datoteke u JEDNU datoteku s indeksom (za SD karticu).
+    Format: "TTMAP1\\0\\0", u32 broj plocica, indeks (16 B po plocici, sortiran po z,x,y):
+      u8 z, u8 0, u16 x, u16 y, u16 0, u32 pomak (od pocetka podataka), u32 duljina
+    pa podaci. Zaslon trazi plocicu binarnim pretrazivanjem indeksa."""
+    index = []
+    tmp = out_path + ".data"
+    off = 0
+    with open(tmp, "wb") as dst:
+        for p in packs:
+            with open(p, "rb") as f:
+                while True:
+                    h = f.read(2)
+                    if len(h) < 2:
+                        break
+                    (nl,) = struct.unpack("<H", h)
+                    name = f.read(nl).decode()
+                    (dl,) = struct.unpack("<I", f.read(4))
+                    data = f.read(dl)
+                    z, x, y = name[:-3].split("/")
+                    index.append((int(z), int(x), int(y), off, dl))
+                    dst.write(data)
+                    off += dl
+    index.sort()
+    with open(out_path, "wb") as f:
+        f.write(b"TTMAP1\0\0" + struct.pack("<I", len(index)))
+        for z, x, y, o, l in index:
+            f.write(struct.pack("<BBHHHII", z, 0, x, y, 0, o, l))
+        with open(tmp, "rb") as src:
+            while True:
+                b = src.read(1 << 20)
+                if not b:
+                    break
+                f.write(b)
+    os.remove(tmp)
+    size = os.path.getsize(out_path)
+    print(f"ARHIVA {os.path.basename(out_path)}: {len(index)} plocica, {size/1e6:.1f} MB", flush=True)
+    return size
+
+
 def preview(z, lon, lat, label):
     n = 1 << z
     x = int((lon + 180) / 360 * n)
@@ -385,7 +429,11 @@ def preview(z, lon, lat, label):
     b = io.BytesIO()
     Image.fromarray(rgb).save(b, "PNG")
     import base64
-    print(f"PREVIEW|{label}|z{z}|tt={len(data)}B|{base64.b64encode(b.getvalue()).decode()}", flush=True)
+    os.makedirs(PREVIEW_DIR, exist_ok=True)
+    fn = os.path.join(PREVIEW_DIR, f"{label.replace(' ', '_')}_z{z}.png")
+    with open(fn, "wb") as f:
+        f.write(b.getvalue())
+    print(f"pregled: {fn} (tt {len(data)} B)", flush=True)
 
 
 def main():
@@ -407,8 +455,11 @@ def main():
     preview(9, 15.6, 44.6, "Hrvatska")
 
     if a.mode == "test":
-        tiles = tiles_for([13, 14], [city_bbox(15.98, 45.81, 3)])
-        build_pack("test", tiles, a.out, a.procs)
+        tiles = tiles_for([12, 13, 14, 15], [city_bbox(15.98, 45.81, 3)])
+        path, _, _ = build_pack("test", tiles, a.out, a.procs)
+        size = build_archive([path], os.path.join(a.out, "ttmap-test.bin"))
+        with open(os.path.join(PREVIEW_DIR, "stats.txt"), "w") as f:
+            f.write(f"test Zagreb 3 km z12-15: {len(tiles)} plocica, {size} B\n")
         return
 
     manifest = []
@@ -422,6 +473,10 @@ def main():
         manifest.append(f"{os.path.basename(path)} {n} {size}")
     with open(os.path.join(a.out, "ttmap-hr.txt"), "w") as f:
         f.write("\n".join(manifest) + "\n")
+    packs = [os.path.join(a.out, f"ttmap-hr-{n}.pack") for n in ("pregled", "ulice", "gradovi")]
+    build_archive(packs, os.path.join(a.out, "ttmap-hr.bin"))
+    for p in packs:
+        os.remove(p)
 
 
 if __name__ == "__main__":
