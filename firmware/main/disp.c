@@ -1,3 +1,4 @@
+#include <stdlib.h>
 #include "disp.h"
 
 #include <string.h>
@@ -18,7 +19,7 @@ static const char *TAG = "disp";
 /* Iz BSP-a (nije u javnom zaglavlju, ali funkcija je javna). */
 esp_err_t bsp_touch_new(const bsp_display_cfg_t *cfg, esp_lcd_touch_handle_t *ret_touch);
 
-#define BUF_LINES   20          /* 2 x 466 x 20 x 2 B = ~37 KB interne memorije */
+#define BUF_LINES   16          /* 2 x 466 x 16 x 2 B = ~30 KB interne memorije */
 #define CLEAR_LINES 16
 
 static esp_lcd_panel_io_handle_t s_io;
@@ -154,7 +155,7 @@ lv_display_t *disp_start(void)
     };
     lv_display_t *disp = esp_lv_adapter_register_display(&disp_cfg);
     /* Ako interne memorije ponestane, zaslon se ipak pali s manjim medjuspremnikom (malo sporije) */
-    static const int fallback[] = { 14, 10, 6 };
+    static const int fallback[] = { 12, 8, 6 };
     for (int i = 0; !disp && i < 3; i++) {
         ESP_LOGW(TAG, "malo interne RAM, medjuspremnik %d linija", fallback[i]);
         disp_cfg.profile.buffer_height = fallback[i];
@@ -181,6 +182,9 @@ lv_display_t *disp_start(void)
     lv_obj_set_style_bg_color(scr, lv_color_black(), 0);
     lv_obj_set_style_bg_opa(scr, LV_OPA_COVER, 0);
 
+    extern void *g_lvgl_reserve;
+    free(g_lvgl_reserve);          /* rezervirani blok sad dobiva LVGL nit */
+    g_lvgl_reserve = NULL;
     if (esp_lv_adapter_start() != ESP_OK) {
         ESP_LOGE(TAG, "adapter start");
         return NULL;

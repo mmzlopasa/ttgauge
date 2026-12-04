@@ -136,8 +136,14 @@ static void ram_log(const char *where)
              (unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024));
 }
 
+/* Blok za stog LVGL niti zauzet na samom pocetku: kasnije ga interna RAM
+ * (nakon Bluetootha i zaslona) vise ne bi mogla dati u komadu. Oslobada se
+ * neposredno prije pokretanja LVGL niti (disp.c). */
+void *g_lvgl_reserve;
+
 void app_main(void)
 {
+    g_lvgl_reserve = heap_caps_malloc(9 * 1024, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
     esp_err_t err = nvs_flash_init();
     if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
         nvs_flash_erase();

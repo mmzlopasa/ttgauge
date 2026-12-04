@@ -246,6 +246,27 @@ static void gps_reset_pulse(void)
     esp_io_expander_set_level(ex, IO_EXPANDER_PIN_NUM_7, 1);
 }
 
+/* UART se pokrece tek ako I2C ne odgovara (nakon paljenja zaslona, da ne
+ * uzima internu RAM dok se zaslon pali) */
+static void uart_try_start(void)
+{
+    static bool tried;
+    if (tried) {
+        return;
+    }
+    tried = true;
+    const uart_config_t uc = {
+        .baud_rate = 115200, .data_bits = UART_DATA_8_BITS, .parity = UART_PARITY_DISABLE,
+        .stop_bits = UART_STOP_BITS_1, .flow_ctrl = UART_HW_FLOWCTRL_DISABLE, .source_clk = UART_SCLK_DEFAULT,
+    };
+    s_uart_ok = uart_driver_install(GPS_UART, 512, 0, 0, NULL, 0) == ESP_OK
+                && uart_param_config(GPS_UART, &uc) == ESP_OK
+                && uart_set_pin(GPS_UART, GPS_UART_TX, GPS_UART_RX, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE) == ESP_OK;
+    if (!s_uart_ok) {
+        ESP_LOGW(TAG, "GPS UART nije pokrenut");
+    }
+}
+
 static void uart_poll(uint8_t *buf)
 {
     if (!s_uart_ok) {
@@ -310,6 +331,9 @@ static void gps_task(void *arg)
             s_valid_uart = 0;
         } else {
             fails++;
+            if (fails == 3) {
+                uart_try_start();
+            }
             snprintf(g_gps_diag, sizeof(g_gps_diag), "I2C %s (x%d)", esp_err_to_name(err), fails);
             if (fails == 1 || fails % 20 == 0) {
                 ESP_LOGW(TAG, "GPS ne odgovara: %s", g_gps_diag);
@@ -354,17 +378,6 @@ void gps_start(void)
         snprintf(g_gps_diag, sizeof(g_gps_diag), "I2C add failed");
         ESP_LOGW(TAG, "I2C uredaji nisu dodani");
         return;
-    }
-    /* UART kao rezerva (LC76G standardno salje NMEA na 115200) */
-    const uart_config_t uc = {
-        .baud_rate = 115200, .data_bits = UART_DATA_8_BITS, .parity = UART_PARITY_DISABLE,
-        .stop_bits = UART_STOP_BITS_1, .flow_ctrl = UART_HW_FLOWCTRL_DISABLE, .source_clk = UART_SCLK_DEFAULT,
-    };
-    s_uart_ok = uart_driver_install(GPS_UART, 512, 0, 0, NULL, 0) == ESP_OK
-                && uart_param_config(GPS_UART, &uc) == ESP_OK
-                && uart_set_pin(GPS_UART, GPS_UART_TX, GPS_UART_RX, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE) == ESP_OK;
-    if (!s_uart_ok) {
-        ESP_LOGW(TAG, "GPS UART nije pokrenut");
     }
     /* stog u PSRAM-u: interna memorija ostaje za zaslon i Bluetooth; ako ne ide, interni */
     if (xTaskCreateWithCaps(gps_task, "gps", 4096, NULL, 2, NULL, MALLOC_CAP_SPIRAM) != pdPASS
