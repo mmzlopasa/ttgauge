@@ -153,6 +153,13 @@ lv_display_t *disp_start(void)
         },
     };
     lv_display_t *disp = esp_lv_adapter_register_display(&disp_cfg);
+    /* Ako interne memorije ponestane, zaslon se ipak pali s manjim medjuspremnikom (malo sporije) */
+    static const int fallback[] = { 14, 10, 6 };
+    for (int i = 0; !disp && i < 3; i++) {
+        ESP_LOGW(TAG, "malo interne RAM, medjuspremnik %d linija", fallback[i]);
+        disp_cfg.profile.buffer_height = fallback[i];
+        disp = esp_lv_adapter_register_display(&disp_cfg);
+    }
     if (!disp) {
         ESP_LOGE(TAG, "register display");
         return NULL;

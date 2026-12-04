@@ -33,6 +33,7 @@ static volatile bool s_end_req;
 /* Bluetooth samo sprema u prsten (PSRAM), zasebna nit pise u flash:
  * brisanje sektora tako nikad ne koci Bluetooth vezu. */
 #define RING_SZ (96 * 1024)
+#define CHUNK   4096
 static uint8_t *s_ring;
 static volatile uint32_t s_head, s_tail;   /* head = upis (BT), tail = citanje (pisac) */
 static TaskHandle_t s_writer;
@@ -125,7 +126,20 @@ static void begin(kind_t k, uint32_t size)
             return;
         }
     }
+    if (!s_ring) {
+        s_ring = heap_caps_malloc(RING_SZ, MALLOC_CAP_SPIRAM);
+    }
+    if (!s_ring) {
+        fail("no memory for buffer");
+        return;
+    }
     s_state = S_RX;
+    /* stog mora biti interni (nit pise u flash); postoji samo tijekom prijenosa */
+    if (!s_writer && xTaskCreate(writer_task, "xfer_wr", 3072, NULL, 2, &s_writer) != pdPASS) {
+        s_writer = NULL;
+        fail("not enough memory on the gauge");
+        return;
+    }
     ESP_LOGI(TAG, "Prijenos %s, %lu B", k == K_FW ? "firmwarea" : "boot slike", (unsigned long)size);
 }
 
@@ -231,18 +245,20 @@ void xfer_data(const uint8_t *d, size_t n)
 static void writer_task(void *arg)
 {
     (void)arg;
-    static uint8_t chunk[4096];
+    /* blok u PSRAM-u (flash driver ga sam prebacuje); stog je interni ali nit postoji samo tijekom prijenosa */
+    uint8_t *chunk = heap_caps_malloc(CHUNK, MALLOC_CAP_SPIRAM);
+    if (!chunk) {
+        fail_req("no memory");
+    }
     for (;;) {
-        if (s_state != S_RX) {
-            vTaskDelay(pdMS_TO_TICKS(50));
-            continue;
-        }
         LOCK();
         if (s_state != S_RX) {
+            /* prijenos gotov ili prekinut: nit nestaje i vraca memoriju */
+            s_writer = NULL;
             UNLOCK();
-            continue;
+            break;
         }
-        if (s_fail_req) {
+        if (s_fail_req || !chunk) {
             char why[48];
             snprintf(why, sizeof(why), "%s", s_err);
             fail(why);
@@ -260,7 +276,7 @@ static void writer_task(void *arg)
             vTaskDelay(pdMS_TO_TICKS(5));
             continue;
         }
-        const uint32_t n = avail > sizeof(chunk) ? sizeof(chunk) : avail;
+        const uint32_t n = avail > CHUNK ? CHUNK : avail;
         for (uint32_t i = 0; i < n; i++) {
             chunk[i] = s_ring[(s_tail + i) % RING_SZ];
         }
@@ -279,14 +295,14 @@ static void writer_task(void *arg)
         UNLOCK();
         taskYIELD();
     }
+    free(chunk);
+    vTaskDelete(NULL);
 }
 
 void xfer_init(void)
 {
+    /* samo mutex; prsten i nit nastaju tek kad prijenos krene (interna RAM treba zaslonu) */
     s_mtx = xSemaphoreCreateRecursiveMutex();
-    s_ring = heap_caps_malloc(RING_SZ, MALLOC_CAP_SPIRAM);
-    /* stog u internoj memoriji: nit radi s flashom */
-    xTaskCreate(writer_task, "xfer_wr", 4096, NULL, 2, &s_writer);
 }
 
 char *xfer_status_json(void)

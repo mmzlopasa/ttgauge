@@ -360,7 +360,7 @@ void gps_start(void)
         .baud_rate = 115200, .data_bits = UART_DATA_8_BITS, .parity = UART_PARITY_DISABLE,
         .stop_bits = UART_STOP_BITS_1, .flow_ctrl = UART_HW_FLOWCTRL_DISABLE, .source_clk = UART_SCLK_DEFAULT,
     };
-    s_uart_ok = uart_driver_install(GPS_UART, 2048, 0, 0, NULL, 0) == ESP_OK
+    s_uart_ok = uart_driver_install(GPS_UART, 512, 0, 0, NULL, 0) == ESP_OK
                 && uart_param_config(GPS_UART, &uc) == ESP_OK
                 && uart_set_pin(GPS_UART, GPS_UART_TX, GPS_UART_RX, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE) == ESP_OK;
     if (!s_uart_ok) {
