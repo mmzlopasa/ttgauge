@@ -12,11 +12,11 @@
 
 /* KARTA: okrugli "radar" s pravim GPS polozajem. Karta se okrece prema smjeru
  * voznje, a zumira se s brzinom (sporo = blizu, brzo = sire).
- * Plocice su na SD kartici: /sdcard/map/z/x/y.tt (vidi tools/map/render.py). */
+ * Karta je JEDNA datoteka na SD kartici: /sdcard/ttmap-hr.bin (tools/map/render.py):
+ * zaglavlje, sortirani indeks plocica (z,x,y -> pomak, duljina) i podaci. */
 
 static const char *TAG = "map";
 
-#define MAP_DIR     "/sdcard/map"
 #define W           466
 #define R           233
 #define PLAYER_DY   70          /* igrac je malo ispod sredine, vidi se vise naprijed */
@@ -24,7 +24,8 @@ static const char *TAG = "map";
 #define FRAME_MS    100
 #define ZMIN        7
 #define ZMAX        15
-#define BG565       0x2165      /* boja kopna kad nema plocice */
+#define BG565       0x39E8      /* boja kopna (siva) kad nema plocice */
+#define ARROW565    0xFB40      /* narancasta strelica */
 
 typedef struct {
     int z, x, y;
@@ -44,6 +45,63 @@ static lv_obj_t *s_status;
 static lv_obj_t *s_speed;
 static bool s_have_map;
 static uint32_t s_map_check;
+
+static FILE *s_arch;
+static uint32_t s_count;
+static long s_data0;
+
+static const char *const MAP_FILES[] = { "/sdcard/ttmap-hr.bin", "/sdcard/ttmap.bin", "/sdcard/ttmap-test.bin" };
+
+static bool arch_open(void)
+{
+    if (s_arch) {
+        return true;
+    }
+    for (size_t i = 0; i < sizeof(MAP_FILES) / sizeof(MAP_FILES[0]); i++) {
+        FILE *f = fopen(MAP_FILES[i], "rb");
+        if (!f) {
+            continue;
+        }
+        uint8_t h[12];
+        if (fread(h, 1, 12, f) == 12 && memcmp(h, "TTMAP1", 6) == 0) {
+            s_arch = f;
+            s_count = h[8] | (h[9] << 8) | (h[10] << 16) | ((uint32_t)h[11] << 24);
+            s_data0 = 12 + 16L * (long)s_count;
+            ESP_LOGI(TAG, "Karta %s: %lu plocica", MAP_FILES[i], (unsigned long)s_count);
+            return true;
+        }
+        fclose(f);
+    }
+    return false;
+}
+
+/* binarno pretrazivanje indeksa; vraca duljinu (0 = nema) i pomak */
+static uint32_t arch_find(int z, int x, int y, uint32_t *off)
+{
+    if (!s_arch || x < 0 || y < 0) {
+        return 0;
+    }
+    const uint64_t want = ((uint64_t)z << 32) | ((uint64_t)x << 16) | (uint64_t)y;
+    uint32_t lo = 0, hi = s_count;
+    uint8_t e[16];
+    while (lo < hi) {
+        const uint32_t mid = (lo + hi) / 2;
+        if (fseek(s_arch, 12 + 16L * (long)mid, SEEK_SET) != 0 || fread(e, 1, 16, s_arch) != 16) {
+            return 0;
+        }
+        const uint64_t k = ((uint64_t)e[0] << 32) | ((uint64_t)(e[2] | (e[3] << 8)) << 16) | (uint64_t)(e[4] | (e[5] << 8));
+        if (k == want) {
+            *off = e[8] | (e[9] << 8) | (e[10] << 16) | ((uint32_t)e[11] << 24);
+            return e[12] | (e[13] << 8) | (e[14] << 16) | ((uint32_t)e[15] << 24);
+        }
+        if (k < want) {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    return 0;
+}
 
 static double s_lat = 45.8131, s_lon = 15.9775;   /* Zagreb dok nema GPS-a */
 static float s_course;
@@ -99,14 +157,12 @@ static tile_t *tile_get(int z, int x, int y)
     t->used = ++s_clock;
     t->missing = true;
 
-    char path[48];
-    snprintf(path, sizeof(path), MAP_DIR "/%d/%d/%d.tt", z, x, y);
-    FILE *f = fopen(path, "rb");
-    if (!f) {
+    uint32_t off = 0;
+    uint32_t len = arch_find(z, x, y, &off);
+    if (len == 0 || len > 140 * 1024 || fseek(s_arch, s_data0 + (long)off, SEEK_SET) != 0) {
         return t;
     }
-    const size_t n = fread(s_file, 1, 140 * 1024, f);
-    fclose(f);
+    const size_t n = fread(s_file, 1, len, s_arch);
     if (!t->px) {
         t->px = malloc(256 * 256 * 2);
     }
@@ -158,7 +214,7 @@ static void draw_player(uint16_t *fb, int stride, bool fix)
 {
     const float cx = R, cy = R + PLAYER_DY;
     const uint16_t edge = 0x0000;
-    const uint16_t body = fix ? 0xF79F : 0x8C71;   /* bijela / siva */
+    const uint16_t body = fix ? ARROW565 : 0x8C71;  /* narancasta / siva dok nema GPS-a */
     /* obrub (malo veci) pa tijelo */
     fill_tri(fb, stride, cx, cy - 19, cx - 14, cy + 14, cx, cy + 7, edge);
     fill_tri(fb, stride, cx, cy - 19, cx, cy + 7, cx + 14, cy + 14, edge);
@@ -234,8 +290,7 @@ static void frame_cb(lv_timer_t *t)
     }
     const uint32_t now = lv_tick_get();
     if (now - s_map_check > 5000 || s_map_check == 0) {
-        struct stat st;
-        s_have_map = stat(MAP_DIR, &st) == 0;
+        s_have_map = arch_open();
         s_map_check = now;
     }
 
@@ -244,15 +299,27 @@ static void frame_cb(lv_timer_t *t)
         s_lon += (g_gps.lon - s_lon) * 0.35;
         s_course = ang_lerp(s_course, g_gps.course, 0.25f);
     }
-    render(s_lat, s_lon, s_course, g_gps.fix ? g_gps.speed_kmh : 0);
-    lv_obj_invalidate(s_img);
+    /* crtaj samo kad se nesto promijenilo (manje posla, hladniji cip) */
+    static double l_lat, l_lon;
+    static float l_course = -1;
+    static bool l_fix, l_map;
+    if (fabs(s_lat - l_lat) > 1e-7 || fabs(s_lon - l_lon) > 1e-7 || fabsf(s_course - l_course) > 0.2f ||
+        l_fix != g_gps.fix || l_map != s_have_map) {
+        l_lat = s_lat;
+        l_lon = s_lon;
+        l_course = s_course;
+        l_fix = g_gps.fix;
+        l_map = s_have_map;
+        render(s_lat, s_lon, s_course, g_gps.fix ? g_gps.speed_kmh : 0);
+        lv_obj_invalidate(s_img);
+    }
 
     /* sjever na rubu */
     const float a = -s_course * (float)M_PI / 180.0f;
     lv_obj_align(s_north, LV_ALIGN_CENTER, (int32_t)lroundf(206 * sinf(a)), (int32_t)lroundf(-206 * cosf(a)));
 
     if (!s_have_map) {
-        lv_label_set_text(s_status, "NO MAP  \xC2\xB7  SEND FROM APP");
+        lv_label_set_text(s_status, "COPY ttmap-hr.bin TO SD");
     } else if (!g_gps.present) {
         lv_label_set_text(s_status, IC_TARGET "  NO GPS MODULE");
     } else if (!g_gps.fix) {

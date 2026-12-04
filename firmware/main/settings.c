@@ -10,7 +10,7 @@ static const char *TAG = "settings";
 settings_t g_settings;
 
 const char *const g_page_names[UI_PAGE_COUNT] = {
-    "Clock", "Engine", "Temps", "Intake", "Live data", "Fuel", "Knock", "0-100", "G-force", "Ghost", "GPS",
+    "Clock", "Engine", "Temps", "Intake", "Live data", "Fuel", "Knock", "0-100", "G-force", "Ghost", "GPS", "Map",
 };
 
 static void defaults(void)

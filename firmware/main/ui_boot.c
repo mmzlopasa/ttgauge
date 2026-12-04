@@ -46,7 +46,7 @@ void ui_start(void)
     static const page_fn_t makers[] = {
         ui_clock_create, ui_gauge_create, ui_temps_create, ui_intake_create, ui_edata_create,
         ui_fuel_create, ui_cyl_create, ui_perf_create, ui_gforce_create, ui_ghost_create,
-        ui_gps_create,
+        ui_gps_create, ui_map_create,
     };
     enum { N = sizeof(makers) / sizeof(makers[0]) };
     lv_obj_t *pages[N];
