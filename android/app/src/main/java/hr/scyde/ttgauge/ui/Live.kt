@@ -92,24 +92,16 @@ fun LiveDashboard(vm: MainViewModel) {
     val d = live ?: LiveData()
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
-        // veliki okretomjer kao na zaslonu
-        Box(Modifier.fillMaxWidth().height(250.dp), contentAlignment = Alignment.Center) {
-            GaugeRing(d.rpm / 7000f, Modifier.size(250.dp), redFrom = 6500f / 7000f)
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                val shift = d.rpm >= (if (d.oilC < (cfg?.coldOil ?: 70)) cfg?.shiftCold ?: 4500 else cfg?.shift ?: 6200)
-                Text("${(d.rpm / 10) * 10}", color = if (shift) Red else TextC, fontSize = 56.sp, fontWeight = FontWeight.Bold)
-                Text("RPM", color = Sub, letterSpacing = 3.sp, fontSize = 12.sp)
-                Spacer(Modifier.height(6.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("${d.speedKmh.roundToInt()}", color = TextC, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
-                    Text(" km/h   ", color = Sub, fontSize = 12.sp)
-                    Text(
-                        if (d.gear <= 0) "N" else "${d.gear}",
-                        color = TextC, fontSize = 22.sp, fontWeight = FontWeight.Bold,
-                        modifier = Modifier.border(2.dp, if (shift) Red else Blue, RoundedCornerShape(8.dp)).padding(horizontal = 10.dp),
-                    )
-                }
-            }
+        // isti ekran kao na zaslonu (prati odabir na zaslonu)
+        val customDefs by vm.customDefs.collectAsState()
+        androidx.compose.runtime.LaunchedEffect(d.page) {
+            if (d.page >= 16) vm.ensureCustomDef(d.page - 16)
+        }
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            GaugeMirror(
+                d.page, d, customDefs[d.page - 16], Modifier.size(270.dp),
+                shiftRpm = if (d.oilC < (cfg?.coldOil ?: 70)) cfg?.shiftCold ?: 4500 else cfg?.shift ?: 6200,
+            )
         }
         if (d.demo) {
             Text("Demo drive (no data from the car yet)", color = Sub, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))

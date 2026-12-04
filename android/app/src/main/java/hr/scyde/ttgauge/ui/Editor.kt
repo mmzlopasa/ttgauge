@@ -224,7 +224,8 @@ fun EditorScreen(vm: MainViewModel, slot: Int, initial: ScreenDef, replaces: Int
     Column(Modifier.fillMaxSize().background(Bg)) {
         Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onClose) { Icon(Icons.Filled.ArrowBack, "Back", tint = TextC) }
-            Text("Edit screen", color = TextC, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            Text(if (replaces != null) "Edit ${hr.scyde.ttgauge.PAGE_LABELS_HR.getOrElse(replaces) { "screen" }}" else "Edit screen", color = TextC, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             Button(
                 onClick = {
                     vm.saveScreen(slot, def, replaces)
@@ -235,7 +236,20 @@ fun EditorScreen(vm: MainViewModel, slot: Int, initial: ScreenDef, replaces: Int
             ) { Text("Send to gauge") }
         }
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
-            ScreenPreview(def, live ?: LiveData(), Modifier.align(Alignment.CenterHorizontally).size(260.dp))
+            // ugradeni ekran: dok se nista ne promijeni, pregled je pravi ugradeni ekran
+            val untouched = replaces != null && def == initial.normalized()
+            if (untouched) {
+                GaugeMirror(replaces!!, live ?: LiveData(), null, Modifier.align(Alignment.CenterHorizontally).size(260.dp))
+            } else {
+                ScreenPreview(def, live ?: LiveData(), Modifier.align(Alignment.CenterHorizontally).size(260.dp))
+            }
+            if (replaces != null) {
+                Spacer(Modifier.height(10.dp))
+                val note = specialPageNote(replaces).ifEmpty {
+                    "Change the values, layout or colours below. Saving replaces this built-in screen with your version (it stays in the same place)."
+                }
+                Text(note, color = Sub, fontSize = 12.sp)
+            }
             Spacer(Modifier.height(16.dp))
 
             // AI pomocnik

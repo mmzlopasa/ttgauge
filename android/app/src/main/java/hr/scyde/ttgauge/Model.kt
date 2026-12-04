@@ -241,5 +241,5 @@ val DEFAULT_PAGE_NAMES = listOf("Clock", "Engine", "Temps", "Intake", "Live data
 
 /** Hrvatski nazivi ekrana za prikaz u aplikaciji. */
 val PAGE_LABELS_HR = listOf(
-    "Clock", "Engine (RPM)", "Oil & water", "Intake", "Live data", "Fueling", "Knock", "0-100 km/h", "G-sila", "Ghost (mascot)", "GPS", "Map", "Dyno", "Top pulls", "Exhaust (catalyst)",
+    "Clock", "Engine (RPM)", "Oil & water", "Intake", "Live data", "Fueling", "Knock", "0-100 km/h", "G-force", "Ghost (mascot)", "GPS", "Map", "Dyno", "Top pulls", "Exhaust (catalyst)",
 )

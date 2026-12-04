@@ -446,7 +446,7 @@ private fun PagesTab(vm: MainViewModel, onEdit: (Int, ScreenDef, Int?) -> Unit) 
                     }
                     if (id >= 16) {
                         IconButton(onClick = {
-                            scope.launch { vm.loadScreen(id - 16)?.let { onEdit(id - 16, it, null) } }
+                            vm.openCustom(id - 16) { onEdit(id - 16, it, null) }
                         }) { Icon(Icons.Filled.Edit, "Edit", tint = BlueLight) }
                         IconButton(onClick = { vm.deleteScreen(id - 16) }) { Icon(Icons.Filled.Delete, "Delete", tint = Red) }
                     }

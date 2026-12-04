@@ -49,6 +49,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Vlastiti ekrani na zaslonu: utor -> naslov */
     val customs = MutableStateFlow<Map<Int, String>>(emptyMap())
+    /** Ucitane definicije vlastitih ekrana (za pregled u aplikaciji). */
+    val customDefs = MutableStateFlow<Map<Int, ScreenDef>>(emptyMap())
     val latestApp = MutableStateFlow<Int?>(null)
 
     private val prefs = app.getSharedPreferences("ttgauge", 0)
@@ -142,8 +144,32 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun freeSlot(): Int? = (0 until 8).firstOrNull { it !in customs.value.keys }
 
     suspend fun loadScreen(slot: Int): ScreenDef? {
-        ble.writeString(GaugeBle.SCREEN, JSONObject().put("op", "sel").put("slot", slot).toString())
-        return ble.readString(GaugeBle.SCREEN)?.let { ScreenDef.parse(it) }
+        repeat(3) {
+            ble.writeString(GaugeBle.SCREEN, JSONObject().put("op", "sel").put("slot", slot).toString())
+            val def = ble.readString(GaugeBle.SCREEN)?.let { ScreenDef.parse(it) }
+            if (def != null) {
+                customDefs.value = customDefs.value + (slot to def)
+                return def
+            }
+            delay(250)
+        }
+        return null
+    }
+
+    fun ensureCustomDef(slot: Int) = viewModelScope.launch {
+        if (!customDefs.value.containsKey(slot)) loadScreen(slot)
+    }
+
+    /** Otvori vlastiti ekran za uredivanje; javi gresku ako ga zaslon ne posalje. */
+    fun openCustom(slot: Int, onLoaded: (ScreenDef) -> Unit) = viewModelScope.launch {
+        job.value = WorkState("Screen", "Loading screen from the gauge...", null)
+        val def = loadScreen(slot)
+        if (def != null) {
+            job.value = null
+            onLoaded(def)
+        } else {
+            job.value = WorkState("Screen", "The gauge did not send the screen. Try again.", error = true)
+        }
     }
 
     fun saveScreen(slot: Int, def: ScreenDef, replaces: Int? = null) = viewModelScope.launch {
@@ -172,6 +198,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         refresh()
         if (customs.value.containsKey(slot)) {
+            customDefs.value = customDefs.value + (slot to def.normalized())
             ble.command("page:${16 + slot}")
             job.value = WorkState("Screen", "Saved. The gauge now shows the screen.", done = true)
         } else {
@@ -180,6 +207,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun deleteScreen(slot: Int) = viewModelScope.launch {
+        customDefs.value = customDefs.value - slot
         ble.writeString(GaugeBle.SCREEN, JSONObject().put("op", "del").put("slot", slot).toString())
         delay(300)
         refresh()
