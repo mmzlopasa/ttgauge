@@ -12,28 +12,29 @@
 
 #define UI_BLUE        0x2E7BFF   /* glavni naglasak */
 #define UI_BLUE_LIGHT  0x7FB2FF
+#define UI_ICE         0xA9D6FF   /* pocetak skale */
 #define UI_BLUE_DEEP   0x123C9C
-#define UI_BLUE_OFF    0x0A1328   /* ugaseni segmenti */
+#define UI_BLUE_OFF    0x0F1C38   /* ugaseni segmenti (vidljivi, kao "prazna" skala) */
 #define UI_RED         0xFF2D2D
-#define UI_RED_OFF     0x260A0E
+#define UI_RED_OFF     0x33100F
 #define UI_TEXT        0xF4F6FA
 #define UI_SUB         0x8A93A6
 #define UI_DIM         0x3A4357
 #define UI_LINE        0x161D2E
 #define UI_PANEL       0x0A0F1A
-#define UI_PANEL_EDGE  0x1B2438
+#define UI_PANEL_EDGE  0x243A66
 
 /* Standardni luk: 270 stupnjeva, otvoren prema dolje */
 #define UI_ARC_START   (-135.0f)
 #define UI_ARC_SPAN    (270.0f)
-#define UI_SEG_R_IN    198
+#define UI_SEG_R_IN    188
 #define UI_SEG_R_OUT   226
-#define UI_SEG_W       7
+#define UI_SEG_W       10
 
 /* Raspored po visini (pomak od sredine) */
 #define UI_TITLE_Y     (-128)
-#define UI_VALUE_Y     (-58)
-#define UI_UNIT_Y      (-4)
+#define UI_VALUE_Y     (-62)
+#define UI_UNIT_Y      (6)
 
 /* Segmentirani prsten: kratke radijalne crte po luku, vodeci segment svijetli,
  * ispod je mekani sjaj u boji naglaska. */

@@ -86,8 +86,3 @@ Bez WiFi-ja (WiFi treba ~45 kB interne RAM koje nema dok rade zaslon i Bluetooth
 5. CMD `xfer:abort` prekida; CMD `boot:del` brise boot sliku
 
 INFO sadrzi `"xfer":1` ako firmware ovo podrzava.
-
-## Nadogradnja sa SD kartice
-
-Kopiraj `ttgauge-firmware.bin` (ili ga preimenuj u `update.bin`) u korijen SD kartice.
-Pri paljenju zaslon ga flasha, preimenuje u `.done` i ponovno se pokrene.

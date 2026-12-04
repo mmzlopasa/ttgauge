@@ -3,9 +3,9 @@
 #include "lvgl.h"
 
 /* Vlastiti fontovi (Barlow Semi Condensed, OFL licenca) + ikone (Material Icons, Apache 2.0). */
-LV_FONT_DECLARE(font_num_xl);   /* 108 px, brojke . - ° */
-LV_FONT_DECLARE(font_num_l);    /* 68 px, brojke . - + % ° i N */
-LV_FONT_DECLARE(font_num_m);    /* 36 px, sav ASCII + ° */
+LV_FONT_DECLARE(font_num_xl);   /* 124 px ExtraBold, brojke . - ° : */
+LV_FONT_DECLARE(font_num_l);    /* 72 px Bold, brojke . - + % ° : i N */
+LV_FONT_DECLARE(font_num_m);    /* 40 px Bold, sav ASCII + ° */
 LV_FONT_DECLARE(font_txt);      /* 16 px tekst + ikone */
 LV_FONT_DECLARE(font_txt_b);    /* 21 px podebljani tekst + ikone */
 LV_FONT_DECLARE(font_logo);     /* 150 px kurziv, samo "T" (animacija paljenja) */
@@ -33,3 +33,7 @@ LV_FONT_DECLARE(font_logo);     /* 150 px kurziv, samo "T" (animacija paljenja) 
 #define IC_WAVES    "\xEE\x85\xB6"  /* U+E176 */
 #define IC_SWAP     "\xEE\xA3\x94"  /* U+E8D4 */
 #define IC_SWAP_V   "\xEE\xA3\x95"  /* U+E8D5 */
+#define IC_SAT      "\xEE\xAC\xBA"  /* U+EB3A */
+#define IC_NAV      "\xEE\x95\x9D"  /* U+E55D */
+#define IC_GPS      "\xEE\x86\xB3"  /* U+E1B3 */
+#define IC_PLACE    "\xEE\x95\xA9"  /* U+E569 */

@@ -55,14 +55,20 @@ static lv_color_t ring_color(const ui_ring_t *r, int i, int state)
     if (state == 0) {
         return lv_color_hex(red ? UI_RED_OFF : UI_BLUE_OFF);
     }
-    if (state == 2) { /* vodeci segment: gotovo bijel */
-        return lv_color_mix(lv_color_hex(UI_TEXT), lv_color_hex(red ? UI_RED : UI_BLUE_LIGHT), 150);
+    if (state == 2) { /* vodeci segment: uzaren, gotovo bijel */
+        return lv_color_mix(lv_color_hex(0xFFFFFF), lv_color_hex(red ? 0xFF5A3C : UI_ICE), 170);
     }
     if (red) {
-        return lv_color_hex(UI_RED);
+        /* crvena zona: od narancasto-crvene do ciste crvene */
+        const float k = r->red_from < 1.0f ? (pos - r->red_from) / (1.0f - r->red_from) : 1.0f;
+        return lv_color_mix(lv_color_hex(0xFF1E1E), lv_color_hex(0xFF5A2A), (lv_opa_t)(255.0f * k));
     }
-    const lv_opa_t mix = (lv_opa_t)(255.0f * pos);
-    return lv_color_mix(lv_color_hex(UI_BLUE_LIGHT), lv_color_hex(UI_BLUE_DEEP), mix);
+    /* plava: led -> R32 plava -> duboka */
+    const float k = r->red_from < 1.0f ? pos / r->red_from : pos;
+    if (k < 0.5f) {
+        return lv_color_mix(lv_color_hex(UI_BLUE), lv_color_hex(UI_ICE), (lv_opa_t)(255.0f * k * 2.0f));
+    }
+    return lv_color_mix(lv_color_hex(0x1E56E6), lv_color_hex(UI_BLUE), (lv_opa_t)(255.0f * (k - 0.5f) * 2.0f));
 }
 
 void ui_ring_create(ui_ring_t *r, lv_obj_t *parent, int count, float start_deg, float span_deg,
@@ -97,9 +103,9 @@ void ui_ring_create(ui_ring_t *r, lv_obj_t *parent, int count, float start_deg, 
         lv_arc_set_bg_angles(r->glow, 0, (lv_value_precise_t)fabsf(span_deg));
         lv_arc_set_range(r->glow, 0, 1000);
         lv_arc_set_value(r->glow, 0);
-        lv_obj_set_style_arc_width(r->glow, r_out - r_in + 12, LV_PART_INDICATOR);
+        lv_obj_set_style_arc_width(r->glow, r_out - r_in + 14, LV_PART_INDICATOR);
         lv_obj_set_style_arc_color(r->glow, lv_color_hex(UI_BLUE), LV_PART_INDICATOR);
-        lv_obj_set_style_arc_opa(r->glow, LV_OPA_20, LV_PART_INDICATOR);
+        lv_obj_set_style_arc_opa(r->glow, 70, LV_PART_INDICATOR);
         lv_obj_set_style_arc_rounded(r->glow, false, LV_PART_INDICATOR);
         lv_obj_set_style_arc_opa(r->glow, LV_OPA_TRANSP, LV_PART_MAIN);
         lv_obj_remove_flag(r->glow, LV_OBJ_FLAG_CLICKABLE);
@@ -201,7 +207,7 @@ lv_obj_t *ui_chip(lv_obj_t *parent, int32_t dx, int32_t dy, int32_t w, int32_t h
     lv_obj_remove_style_all(c);
     lv_obj_set_size(c, w, h);
     lv_obj_set_style_radius(c, h / 2, 0);
-    lv_obj_set_style_border_width(c, 1, 0);
+    lv_obj_set_style_border_width(c, 2, 0);
     lv_obj_remove_flag(c, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_align(c, LV_ALIGN_CENTER, dx, dy);
     lv_obj_t *l = lv_label_create(c);

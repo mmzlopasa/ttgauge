@@ -17,6 +17,7 @@
 static ui_ring_t s_ring;
 static lv_obj_t *s_title;
 static lv_obj_t *s_shift;
+static lv_obj_t *s_tint;      /* crveni sjaj cijelog zaslona kod mijenjanja brzine */
 static lv_obj_t *s_rpm_lbl;
 static lv_obj_t *s_speed_lbl;
 static lv_obj_t *s_gear_box;
@@ -70,6 +71,13 @@ static void shift_set(int st)
     lv_obj_set_style_border_color(s_gear_box, lv_color_hex(st ? UI_RED : UI_BLUE), 0);
     lv_obj_set_style_bg_opa(s_gear_box, st == 2 ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
     lv_obj_set_style_text_color(s_rpm_lbl, lv_color_hex(st ? UI_RED : UI_TEXT), 0);
+    /* cijeli zaslon zasja crveno: blago kod SHIFT, jako treperi u crvenom polju */
+    if (st == 0) {
+        lv_obj_add_flag(s_tint, LV_OBJ_FLAG_HIDDEN);
+    } else {
+        lv_obj_remove_flag(s_tint, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_style_bg_opa(s_tint, st == 2 ? 120 : 45, 0);
+    }
 }
 
 static void gauge_update(lv_timer_t *t)
@@ -108,6 +116,14 @@ lv_obj_t *ui_gauge_create(void)
 {
     lv_obj_t *scr = ui_screen();
 
+    s_tint = lv_obj_create(scr);
+    lv_obj_remove_style_all(s_tint);
+    lv_obj_set_size(s_tint, 466, 466);
+    lv_obj_center(s_tint);
+    lv_obj_set_style_bg_color(s_tint, lv_color_hex(0xB0000C), 0);
+    lv_obj_remove_flag(s_tint, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(s_tint, LV_OBJ_FLAG_HIDDEN);
+
     ui_ring_std(&s_ring, scr, (float)VDATA_RPM_RED / VDATA_RPM_MAX);
     scale_create(scr);
 
@@ -115,7 +131,7 @@ lv_obj_t *ui_gauge_create(void)
     lv_obj_add_flag(s_peak, LV_OBJ_FLAG_HIDDEN);
 
     s_title = ui_title(scr, IC_CAR, "ENGINE");
-    s_shift = ui_chip(scr, 0, UI_TITLE_Y, 128, 34, &font_txt_b, IC_UP " SHIFT");
+    s_shift = ui_chip(scr, 0, UI_TITLE_Y, 138, 38, &font_txt_b, IC_UP " SHIFT");
     lv_obj_add_flag(s_shift, LV_OBJ_FLAG_HIDDEN);
 
     /* Okretaji */
@@ -126,9 +142,9 @@ lv_obj_t *ui_gauge_create(void)
     /* Stupanj prijenosa u krugu */
     s_gear_box = lv_obj_create(scr);
     lv_obj_remove_style_all(s_gear_box);
-    lv_obj_set_size(s_gear_box, 100, 100);
-    lv_obj_set_style_radius(s_gear_box, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_border_width(s_gear_box, 3, 0);
+    lv_obj_set_size(s_gear_box, 92, 100);
+    lv_obj_set_style_radius(s_gear_box, 22, 0);
+    lv_obj_set_style_border_width(s_gear_box, 4, 0);
     lv_obj_set_style_border_color(s_gear_box, lv_color_hex(UI_BLUE), 0);
     lv_obj_set_style_bg_color(s_gear_box, lv_color_hex(UI_RED), 0);
     lv_obj_set_style_bg_opa(s_gear_box, LV_OPA_TRANSP, 0);

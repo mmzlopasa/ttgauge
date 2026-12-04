@@ -3,7 +3,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/stat.h>
 #include <unistd.h>
 
 #include "esp_log.h"
@@ -12,8 +11,6 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
-#include "bsp/esp-bsp.h"
-#include "lvgl.h"
 
 static const char *TAG = "xfer";
 
@@ -208,91 +205,4 @@ char *xfer_status_json(void)
 bool xfer_active(void)
 {
     return s_state == S_RX;
-}
-
-/* ---------- nadogradnja sa SD kartice ---------- */
-
-static lv_obj_t *s_lbl;
-
-static void sd_msg(const char *t)
-{
-    bsp_display_lock(-1);
-    if (!s_lbl) {
-        lv_obj_t *scr = lv_obj_create(NULL);
-        lv_obj_set_style_bg_color(scr, lv_color_black(), 0);
-        lv_obj_set_style_bg_opa(scr, LV_OPA_COVER, 0);
-        s_lbl = lv_label_create(scr);
-        lv_obj_set_style_text_color(s_lbl, lv_color_hex(0xF4F6FA), 0);
-        lv_obj_set_style_text_align(s_lbl, LV_TEXT_ALIGN_CENTER, 0);
-        lv_obj_center(s_lbl);
-        lv_screen_load(scr);
-    }
-    lv_label_set_text(s_lbl, t);
-    bsp_display_unlock();
-}
-
-void xfer_sd_update(void)
-{
-    static const char *const NAMES[] = { "/sdcard/update.bin", "/sdcard/ttgauge-firmware.bin" };
-    const char *path = NULL;
-    struct stat st;
-    for (size_t i = 0; i < sizeof(NAMES) / sizeof(NAMES[0]); i++) {
-        if (stat(NAMES[i], &st) == 0 && st.st_size > 0) {
-            path = NAMES[i];
-            break;
-        }
-    }
-    if (!path) {
-        return;
-    }
-    ESP_LOGI(TAG, "Nadogradnja sa SD kartice: %s (%ld B)", path, (long)st.st_size);
-    FILE *f = fopen(path, "rb");
-    const esp_partition_t *part = esp_ota_get_next_update_partition(NULL);
-    uint8_t *buf = malloc(4096);
-    esp_ota_handle_t h = 0;
-    bool ok = f && part && buf && (uint32_t)st.st_size <= part->size &&
-              esp_ota_begin(part, OTA_WITH_SEQUENTIAL_WRITES, &h) == ESP_OK;
-    long done = 0;
-    int last_pct = -1;
-    while (ok) {
-        const size_t n = fread(buf, 1, 4096, f);
-        if (n == 0) {
-            break;
-        }
-        if (esp_ota_write(h, buf, n) != ESP_OK) {
-            ok = false;
-            break;
-        }
-        done += (long)n;
-        const int pct = (int)(done * 100 / st.st_size);
-        if (pct != last_pct) {
-            last_pct = pct;
-            char m[48];
-            snprintf(m, sizeof(m), "NADOGRADNJA SA SD\n%d %%", pct);
-            sd_msg(m);
-        }
-    }
-    if (f) {
-        fclose(f);
-    }
-    free(buf);
-    if (ok && done == st.st_size && esp_ota_end(h) == ESP_OK && esp_ota_set_boot_partition(part) == ESP_OK) {
-        char done_path[64];
-        snprintf(done_path, sizeof(done_path), "%s.done", path);
-        unlink(done_path);
-        rename(path, done_path);   /* da se ne flasha opet */
-        sd_msg("NADOGRADNJA GOTOVA\nPONOVNO POKRETANJE");
-        vTaskDelay(pdMS_TO_TICKS(1200));
-        esp_restart();
-    }
-    if (h) {
-        esp_ota_abort(h);
-    }
-    ESP_LOGE(TAG, "Nadogradnja sa SD kartice nije uspjela");
-    sd_msg("NADOGRADNJA SA SD\nNIJE USPJELA");
-    vTaskDelay(pdMS_TO_TICKS(2500));
-    char bad[64];
-    snprintf(bad, sizeof(bad), "%s.bad", path);
-    unlink(bad);
-    rename(path, bad);
 }

@@ -24,6 +24,7 @@ void ui_intro_start(lv_obj_t *scr, const void *custom_img);
 
 lv_obj_t *ui_clock_create(void);
 lv_obj_t *ui_ghost_create(void);   /* maskota GHOST */
+lv_obj_t *ui_gps_create(void);     /* GPS brzina, kompas, sateliti */
 
 /* Stvara ekran mjeraca okretaja (za sada s demo podacima). */
 lv_obj_t *ui_gauge_create(void);
@@ -61,6 +62,7 @@ typedef enum {
     UI_PAGE_PERF,
     UI_PAGE_GFORCE,
     UI_PAGE_GHOST,
+    UI_PAGE_GPS,
     UI_PAGE_COUNT
 } ui_page_id_t;
 

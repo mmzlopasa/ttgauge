@@ -2,6 +2,7 @@
 #include "ui_theme.h"
 
 #include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -61,21 +62,6 @@ static lv_obj_t *dot(lv_obj_t *p, int32_t d, uint32_t col)
     return o;
 }
 
-static lv_obj_t *ring(lv_obj_t *p, int32_t bw, uint32_t col)
-{
-    lv_obj_t *o = lv_obj_create(p);
-    lv_obj_remove_style_all(o);
-    lv_obj_set_size(o, 10, 10);
-    lv_obj_set_style_radius(o, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_border_width(o, bw, 0);
-    lv_obj_set_style_border_color(o, lv_color_hex(col), 0);
-    lv_obj_set_style_border_opa(o, LV_OPA_COVER, 0);
-    lv_obj_remove_flag(o, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_center(o);
-    fade(o, 0);
-    return o;
-}
-
 static void anim(void *var, lv_anim_exec_xcb_t cb, int32_t from, int32_t to, uint32_t delay, uint32_t dur,
                  lv_anim_path_cb_t path)
 {
@@ -96,21 +82,6 @@ static void anim(void *var, lv_anim_exec_xcb_t cb, int32_t from, int32_t to, uin
 static void a_opa(void *o, int32_t v)
 {
     fade(o, v);
-}
-
-static void a_size(void *o, int32_t v)
-{
-    lv_obj_set_size(o, v, v);
-    lv_obj_center(o);
-}
-
-/* Prsten koji se siri i gasi: v = 0..1000 */
-static void a_wave(void *o, int32_t v)
-{
-    const int32_t d = 16 + (int32_t)((466 - 16) * v / 1000);
-    lv_obj_set_size(o, d, d);
-    lv_obj_center(o);
-    fade(o, 255 - 255 * v / 1000);
 }
 
 /* Iskra leti od sredine prema van i gasi se: v = 0..1000 */
@@ -176,6 +147,32 @@ static void a_show(void *o, int32_t v)
     lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN);
 }
 
+static void a_hide(void *o, int32_t v)
+{
+    (void)v;
+    lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
+}
+
+static uint32_t s_frames;
+
+static void refr_cb(lv_event_t *e)
+{
+    (void)e;
+    s_frames++;
+}
+
+static void fps_report(lv_timer_t *t)
+{
+    (void)t;
+    lv_display_remove_event_cb_with_user_data(lv_display_get_default(), refr_cb, NULL);
+    LV_LOG_USER("intro: %u slika u %u ms (%u fps)", (unsigned)s_frames, (unsigned)(UI_BOOT_MS - 100),
+                (unsigned)(s_frames * 1000 / (UI_BOOT_MS - 100)));
+#ifdef ESP_PLATFORM
+    printf("intro: %u slika u %u ms (%u fps)\n", (unsigned)s_frames, (unsigned)(UI_BOOT_MS - 100),
+           (unsigned)(s_frames * 1000 / (UI_BOOT_MS - 100)));
+#endif
+}
+
 static void a_width(void *o, int32_t v)
 {
     lv_obj_set_width(o, v);
@@ -206,25 +203,20 @@ void ui_intro_start(lv_obj_t *scr, const void *custom_img)
     if (!s_sp || !s_ring) {
         return; /* bez animacije, ali paljenje ide dalje */
     }
-    /* 1) Iskra (0 - 600 ms) */
-    lv_obj_t *core = dot(scr, 4, UI_TEXT);
-    lv_obj_set_style_shadow_width(core, 24, 0);
-    lv_obj_set_style_shadow_color(core, lv_color_hex(UI_BLUE), 0);
-    lv_obj_set_style_shadow_opa(core, LV_OPA_COVER, 0);
-    anim(core, a_opa, 0, 255, 80, 200, NULL);
-    anim(core, a_size, 4, 14, 80, 480, lv_anim_path_ease_in);
-    anim(core, a_opa, 255, 0, 640, 260, NULL);
-    burst(scr, &s_sp[0], N_SPARK / 2, 150, 25, 70, 7);
+    /* Sve je napravljeno tako da se u svakom trenutku mijenja samo mali dio zaslona
+     * (bez pune slike, valova i zatamnjenja preko cijelog ekrana) - zato je glatko. */
 
-    /* 2) Udarni val i bljesak (600 - 1300 ms) */
-    lv_obj_t *flash = dot(scr, 466, UI_BLUE_DEEP);
-    anim(flash, a_opa, 0, 150, 600, 120, NULL);
-    anim(flash, a_opa, 150, 0, 720, 520, lv_anim_path_ease_out);
-    lv_obj_t *w1 = ring(scr, 4, UI_BLUE);
-    anim(w1, a_wave, 0, 1000, 600, 620, lv_anim_path_ease_out);
-    lv_obj_t *w2 = ring(scr, 2, UI_RED);
-    anim(w2, a_wave, 0, 1000, 720, 700, lv_anim_path_ease_out);
-    burst(scr, &s_sp[N_SPARK / 2], N_SPARK + N_SPARK / 2, 620, 120, 220, 99);
+    /* 1) Iskra (0 - 600 ms): bijela jezgra s plavim sjajem */
+    lv_obj_t *halo = dot(scr, 30, UI_BLUE);
+    anim(halo, a_opa, 0, 90, 80, 300, NULL);
+    anim(halo, a_opa, 90, 0, 640, 260, NULL);
+    lv_obj_t *core = dot(scr, 10, UI_TEXT);
+    anim(core, a_opa, 0, 255, 80, 200, NULL);
+    anim(core, a_opa, 255, 0, 640, 260, NULL);
+    burst(scr, &s_sp[0], 6, 150, 25, 70, 7);
+
+    /* 2) Prasak iskri prema rubu (600 - 1300 ms) */
+    burst(scr, &s_sp[6], 12, 620, 120, 215, 99);
 
     /* 3) Rub se puni u krug (1000 - 2000 ms) */
     lv_obj_t *rc = lv_obj_create(scr);   /* rub je skriven do svog trenutka */
@@ -236,7 +228,7 @@ void ui_intro_start(lv_obj_t *scr, const void *custom_img)
     anim(rc, a_show, 1, 1, 980, 1, NULL);
     ui_ring_create(s_ring, rc, 72, 0, 360, UI_SEG_R_IN, UI_SEG_R_OUT, UI_SEG_W, 0.8f, true);
     ui_ring_set(s_ring, 0);
-    anim(s_ring, a_ring, 0, 1000, 1000, 1000, lv_anim_path_ease_in_out);
+    anim(s_ring, a_ring, 0, 1000, 950, 950, lv_anim_path_ease_in_out);
 
     /* 4) AUDI slovo po slovo (1150 - 1650 ms) */
     s_audi = type_label(scr, &font_txt_b, UI_TEXT, AUDI_TXT, 12, -96);
@@ -259,22 +251,19 @@ void ui_intro_start(lv_obj_t *scr, const void *custom_img)
         anim(logo, a_slam, 0, 1000, 1900, 260, lv_anim_path_ease_in);
     }
 
-    /* bljesak kod udara: puni plavi luk + bijeli val */
+    /* bljesak kod udara: rub zasvijetli na tren (dvije slike, ne fade) */
     lv_obj_t *hit = lv_arc_create(scr);
     lv_obj_remove_style_all(hit);
     lv_obj_set_size(hit, 2 * UI_SEG_R_OUT + 16, 2 * UI_SEG_R_OUT + 16);
     lv_obj_center(hit);
     lv_arc_set_bg_angles(hit, 0, 360);
-    lv_obj_set_style_arc_width(hit, 12, LV_PART_MAIN);
-    lv_obj_set_style_arc_color(hit, lv_color_hex(UI_BLUE_LIGHT), LV_PART_MAIN);
+    lv_obj_set_style_arc_width(hit, 10, LV_PART_MAIN);
+    lv_obj_set_style_arc_color(hit, lv_color_hex(UI_ICE), LV_PART_MAIN);
     lv_obj_set_style_arc_opa(hit, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_remove_flag(hit, LV_OBJ_FLAG_CLICKABLE);
-    fade(hit, 0);
-    anim(hit, a_opa, 255, 0, 2160, 380, lv_anim_path_ease_out);
-    lv_obj_t *w3 = ring(scr, 3, UI_TEXT);
-    anim(w3, a_wave, 250, 1000, 2160, 450, lv_anim_path_ease_out);
-    lv_obj_t *flash2 = dot(scr, 466, UI_BLUE);
-    anim(flash2, a_opa, 90, 0, 2160, 220, lv_anim_path_ease_out);
+    lv_obj_add_flag(hit, LV_OBJ_FLAG_HIDDEN);
+    anim(hit, a_show, 1, 1, 2160, 1, NULL);
+    anim(hit, a_hide, 1, 1, 2290, 1, NULL);
 
     if (!custom_img) {
         /* 6) Crta (plava | crvena) i podnaslov (2300 - 3100 ms) */
@@ -297,7 +286,9 @@ void ui_intro_start(lv_obj_t *scr, const void *custom_img)
         anim(s_sub, a_sub, 0, (int32_t)strlen(SUB_TXT), 2450, 650, NULL);
     }
 
-    /* kraj: kratko zatamnjenje u crno, pa prvi ekran */
-    lv_obj_t *cover = dot(scr, 466, 0x000000);
-    anim(cover, a_opa, 0, 255, UI_BOOT_MS - 320, 300, lv_anim_path_ease_in);
+    /* dijagnostika: koliko je slika u sekundi stvarno nacrtano */
+    s_frames = 0;
+    lv_display_add_event_cb(lv_display_get_default(), refr_cb, LV_EVENT_REFR_READY, NULL);
+    lv_timer_t *ft = lv_timer_create(fps_report, UI_BOOT_MS - 100, NULL);
+    lv_timer_set_repeat_count(ft, 1);
 }

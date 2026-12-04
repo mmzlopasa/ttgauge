@@ -151,6 +151,9 @@ static void nmea_line(char *s)
         g_gps.fix = valid;
     } else if (!strncmp(type, "GGA", 3) && n >= 8) {
         g_gps.sats = atoi(f[7]);
+        if (n >= 10 && f[9][0]) {
+            g_gps.alt_m = (float)atof(f[9]);
+        }
     }
 }
 

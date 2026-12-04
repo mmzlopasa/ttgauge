@@ -11,6 +11,7 @@ typedef struct {
     float speed_kmh;
     float course;       /* smjer kretanja, 0 = sjever, stupnjevi */
     int sats;
+    float alt_m;        /* nadmorska visina */
     uint32_t updated_ms;
 } gps_t;
 

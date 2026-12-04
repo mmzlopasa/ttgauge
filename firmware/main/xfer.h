@@ -17,8 +17,3 @@ bool xfer_cmd(const char *s);                 /* true ako je naredba prepoznata 
 void xfer_data(const uint8_t *d, size_t n);
 char *xfer_status_json(void);                 /* malloc, oslobodi s free/cJSON_free */
 bool xfer_active(void);
-
-/* Nadogradnja sa SD kartice: /sdcard/update.bin (ili ttgauge-firmware.bin).
- * Poziva se pri paljenju nakon zaslona; ako datoteka postoji, flasha je,
- * preimenuje u .done i ponovno pokrece. */
-void xfer_sd_update(void);
