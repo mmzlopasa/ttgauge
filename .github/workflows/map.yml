@@ -1,0 +1,60 @@
+name: map
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'test (Zagreb) ili full (cijela Hrvatska)'
+        default: 'test'
+        type: choice
+        options: [test, full]
+  push:
+    branches: [main]
+    paths: ['tools/map/**', '.github/workflows/map.yml']
+
+permissions:
+  contents: write
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Alati
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libcairo2-dev pkg-config > /dev/null
+          pip install -q osmium shapely pyogrio pycairo numpy pillow
+
+      - name: Podaci (OpenStreetMap)
+        run: |
+          mkdir -p data
+          curl -sSL -o data/croatia.osm.pbf https://download.geofabrik.de/europe/croatia-latest.osm.pbf
+          curl -sSL -o data/land.zip https://osmdata.openstreetmap.de/download/land-polygons-split-4326.zip
+          cd data && unzip -q land.zip && ls -la && ls land-polygons-split-4326
+
+      - name: Iscrtavanje
+        run: |
+          MODE="${{ github.event.inputs.mode }}"
+          [ -z "$MODE" ] && MODE=test
+          python tools/map/render.py --pbf data/croatia.osm.pbf \
+            --land data/land-polygons-split-4326/land_polygons.shp --out out --mode "$MODE"
+          ls -la out
+
+      - name: Objava (release "map-hr")
+        if: github.event.inputs.mode == 'full'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: map-hr
+          name: Karta Hrvatske (OpenStreetMap)
+          body: "Karta za TT Gauge. Podaci © OpenStreetMap contributors (ODbL)."
+          prerelease: true
+          files: |
+            out/ttmap-hr-*.pack
+            out/ttmap-hr.txt
