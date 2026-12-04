@@ -10,7 +10,7 @@ static const char *TAG = "settings";
 settings_t g_settings;
 
 const char *const g_page_names[UI_PAGE_COUNT] = {
-    "Clock", "Engine", "Temps", "Intake", "Live data", "Fuel", "Knock", "0-100", "G-force",
+    "Clock", "Engine", "Temps", "Intake", "Live data", "Fuel", "Knock", "0-100", "G-force", "Ghost",
 };
 
 static void defaults(void)
@@ -45,6 +45,26 @@ void settings_load(void)
             g_settings.order_n = (uint8_t)len;
         }
     }
+    /* Novi ugradeni ekrani (npr. Ghost) dodaju se u spremljeni redoslijed,
+     * odmah iza prvog ekrana, da se vide bez diranja postavki. */
+    uint8_t known = 9;   /* prije oznake "pages" firmware je imao 9 ugradenih ekrana */
+    nvs_get_u8(h, "pages", &known);
+    for (int id = known; id < UI_PAGE_COUNT; id++) {
+        bool have = false;
+        for (int i = 0; i < g_settings.order_n; i++) {
+            if (g_settings.order[i] == id) {
+                have = true;
+            }
+        }
+        if (!have && g_settings.order_n < UI_ID_MAX) {
+            const int at = g_settings.order_n > 0 ? 1 : 0;
+            for (int i = g_settings.order_n; i > at; i--) {
+                g_settings.order[i] = g_settings.order[i - 1];
+            }
+            g_settings.order[at] = (uint8_t)id;
+            g_settings.order_n++;
+        }
+    }
     uint8_t v;
     if (nvs_get_u8(h, "demo", &v) == ESP_OK) {
         g_settings.demo = v != 0;
@@ -61,6 +81,7 @@ void settings_save(void)
     }
     nvs_set_blob(h, "order", g_settings.order, g_settings.order_n);
     nvs_set_u8(h, "demo", g_settings.demo ? 1 : 0);
+    nvs_set_u8(h, "pages", UI_PAGE_COUNT);
     nvs_commit(h);
     nvs_close(h);
 }

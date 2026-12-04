@@ -30,6 +30,7 @@ volatile gps_t g_gps;
 static i2c_master_dev_handle_t s_w, s_r;
 static char s_line[128];
 static int s_line_len;
+static uint32_t s_valid;   /* broj ispravnih NMEA recenica */
 
 /* ---------- Tocno vrijeme sa satelita ---------- */
 
@@ -124,6 +125,7 @@ static void nmea_line(char *s)
     if (!checksum_ok(s)) {
         return;
     }
+    s_valid++;
     char *f[24];
     const int n = split(s, f, 24);
     if (n < 2 || strlen(f[0]) < 6) {
@@ -190,6 +192,9 @@ static esp_err_t read_chunk(uint8_t *buf, uint32_t *out_len)
     }
     uint32_t len = lenb[0] | (lenb[1] << 8) | (lenb[2] << 16) | ((uint32_t)lenb[3] << 24);
     *out_len = 0;
+    if (len > 8192) {
+        return ESP_ERR_INVALID_RESPONSE; /* besmislena duljina: modul nije spreman ili nije LC76G */
+    }
     if (len == 0) {
         return ESP_OK;
     }
@@ -216,27 +221,59 @@ static void gps_task(void *arg)
     (void)arg;
     uint8_t *buf = malloc(MAX_READ);
     int errors = 0;
+    uint32_t quiet_ms = 0;      /* koliko dugo nema nijedne ispravne recenice */
     for (;;) {
-        uint32_t len = 0;
-        if (buf && read_chunk(buf, &len) == ESP_OK) {
-            if (!g_gps.present) {
-                ESP_LOGI(TAG, "GPS modul pronaden");
+        bool ok = true;
+        uint32_t got = 0;
+        /* najvise 4 komada (1 KB) po krugu, izmedju sabirnica slobodna */
+        for (int k = 0; k < 4 && buf; k++) {
+            uint32_t len = 0;
+            if (read_chunk(buf, &len) != ESP_OK) {
+                ok = false;
+                break;
             }
-            g_gps.present = true;
-            errors = 0;
             if (len) {
                 feed(buf, len);
+                got += len;
             }
-            if (len == MAX_READ) {
-                vTaskDelay(pdMS_TO_TICKS(5));
-                continue;       /* ima jos podataka, citaj odmah dalje */
+            if (len < MAX_READ) {
+                break;
             }
-        } else if (++errors == 10) {
-            ESP_LOGW(TAG, "GPS modul ne odgovara (plocica bez GPS-a?)");
-            g_gps.present = false;
+            vTaskDelay(pdMS_TO_TICKS(10));
         }
-        /* bez modula ne opterecuj I2C: provjeravaj rijetko */
-        vTaskDelay(pdMS_TO_TICKS(errors >= 10 ? 5000 : PERIOD_MS));
+
+        const uint32_t v0 = s_valid;
+        (void)got;
+        if (ok) {
+            errors = 0;
+        } else {
+            errors++;
+        }
+        static uint32_t s_last_valid;
+        if (v0 != s_last_valid) {
+            s_last_valid = v0;
+            quiet_ms = 0;
+            if (!g_gps.present) {
+                ESP_LOGI(TAG, "GPS modul radi");
+            }
+            g_gps.present = true;
+        } else {
+            quiet_ms += PERIOD_MS;
+        }
+
+        /* nema modula ili ne salje NMEA: ne opterecuj sabirnicu, provjeri rijetko */
+        if (errors >= 5 || quiet_ms >= 20000) {
+            if (g_gps.present) {
+                ESP_LOGW(TAG, "GPS ne odgovara, provjera svakih 30 s");
+            }
+            g_gps.present = false;
+            g_gps.fix = false;
+            errors = 0;
+            quiet_ms = 0;
+            vTaskDelay(pdMS_TO_TICKS(30000));
+            continue;
+        }
+        vTaskDelay(pdMS_TO_TICKS(PERIOD_MS));
     }
 }
 

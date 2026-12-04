@@ -27,17 +27,37 @@ static const char *const SUB_TXT = "3.2 V6 QUATTRO";
 
 /* ---------- pomocno ---------- */
 
+/* Prozirnost bez "opa" stila na objektu: opa stil tjera LVGL da objekt crta u
+ * zaseban sloj (spora kopija), a ovdje mijenjamo samo boju dijela koji se crta. */
+static void fade(lv_obj_t *o, int32_t v)
+{
+    const lv_opa_t a = (lv_opa_t)LV_CLAMP(0, v, 255);
+    if (lv_obj_check_type(o, &lv_label_class)) {
+        lv_obj_set_style_text_opa(o, a, 0);
+    } else if (lv_obj_check_type(o, &lv_image_class)) {
+        lv_obj_set_style_image_opa(o, a, 0);
+    } else if (lv_obj_check_type(o, &lv_arc_class)) {
+        lv_obj_set_style_arc_opa(o, a, LV_PART_MAIN);
+    } else if (lv_obj_get_style_border_width(o, 0) > 0) {
+        lv_obj_set_style_border_opa(o, a, 0);
+    } else {
+        lv_obj_set_style_bg_opa(o, a, 0);
+        lv_obj_set_style_shadow_opa(o, a, 0);
+    }
+}
+
 static lv_obj_t *dot(lv_obj_t *p, int32_t d, uint32_t col)
 {
     lv_obj_t *o = lv_obj_create(p);
     lv_obj_remove_style_all(o);
     lv_obj_set_size(o, d, d);
-    lv_obj_set_style_radius(o, LV_RADIUS_CIRCLE, 0);
+    /* cijeli zaslon: obican pravokutnik (krug tog promjera je skup za crtanje) */
+    lv_obj_set_style_radius(o, d >= 466 ? 0 : LV_RADIUS_CIRCLE, 0);
     lv_obj_set_style_bg_color(o, lv_color_hex(col), 0);
     lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
     lv_obj_remove_flag(o, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_center(o);
-    lv_obj_set_style_opa(o, LV_OPA_TRANSP, 0);
+    fade(o, 0);
     return o;
 }
 
@@ -52,7 +72,7 @@ static lv_obj_t *ring(lv_obj_t *p, int32_t bw, uint32_t col)
     lv_obj_set_style_border_opa(o, LV_OPA_COVER, 0);
     lv_obj_remove_flag(o, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_center(o);
-    lv_obj_set_style_opa(o, LV_OPA_TRANSP, 0);
+    fade(o, 0);
     return o;
 }
 
@@ -75,7 +95,7 @@ static void anim(void *var, lv_anim_exec_xcb_t cb, int32_t from, int32_t to, uin
 
 static void a_opa(void *o, int32_t v)
 {
-    lv_obj_set_style_opa(o, (lv_opa_t)LV_CLAMP(0, v, 255), 0);
+    fade(o, v);
 }
 
 static void a_size(void *o, int32_t v)
@@ -90,7 +110,7 @@ static void a_wave(void *o, int32_t v)
     const int32_t d = 16 + (int32_t)((466 - 16) * v / 1000);
     lv_obj_set_size(o, d, d);
     lv_obj_center(o);
-    lv_obj_set_style_opa(o, (lv_opa_t)(255 - 255 * v / 1000), 0);
+    fade(o, 255 - 255 * v / 1000);
 }
 
 /* Iskra leti od sredine prema van i gasi se: v = 0..1000 */
@@ -100,7 +120,7 @@ static void a_spark(void *p, int32_t v)
     const float a = s->ang10 * (float)M_PI / 1800.0f;
     const float r = 6 + (s->r_end - 6) * (v / 1000.0f);
     lv_obj_align(s->o, LV_ALIGN_CENTER, (int32_t)lroundf(r * sinf(a)), (int32_t)lroundf(-r * cosf(a)));
-    lv_obj_set_style_opa(s->o, (lv_opa_t)(v < 120 ? v * 255 / 120 : 255 - (v - 120) * 255 / 880), 0);
+    fade(s->o, v < 120 ? v * 255 / 120 : 255 - (v - 120) * 255 / 880);
 }
 
 static void a_ring(void *r, int32_t v)
@@ -143,11 +163,17 @@ static void a_sub(void *l, int32_t v)
     type_text(l, SUB_TXT, v);
 }
 
-/* Udar logotipa: smanjuje se s 350 % na 100 % i pojavljuje */
+/* Udar logotipa: pada odozgo i pojavljuje se (bez skaliranja - skaliranje je sporo) */
 static void a_slam(void *o, int32_t v)
 {
-    lv_obj_set_style_transform_scale(o, 256 + (int32_t)(256 * 2.5f * (1000 - v) / 1000), 0);
-    lv_obj_set_style_opa(o, (lv_opa_t)LV_MIN(255, v * 255 / 400), 0);
+    lv_obj_set_style_translate_y(o, -46 * (1000 - v) / 1000, 0);
+    fade(o, LV_MIN(255, v * 255 / 500));
+}
+
+static void a_show(void *o, int32_t v)
+{
+    (void)v;
+    lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN);
 }
 
 static void a_width(void *o, int32_t v)
@@ -206,8 +232,8 @@ void ui_intro_start(lv_obj_t *scr, const void *custom_img)
     lv_obj_set_size(rc, 466, 466);
     lv_obj_center(rc);
     lv_obj_remove_flag(rc, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_style_opa(rc, LV_OPA_TRANSP, 0);
-    anim(rc, a_opa, 0, 255, 900, 300, NULL);
+    lv_obj_add_flag(rc, LV_OBJ_FLAG_HIDDEN);
+    anim(rc, a_show, 1, 1, 980, 1, NULL);
     ui_ring_create(s_ring, rc, 72, 0, 360, UI_SEG_R_IN, UI_SEG_R_OUT, UI_SEG_W, 0.8f, true);
     ui_ring_set(s_ring, 0);
     anim(s_ring, a_ring, 0, 1000, 1000, 1000, lv_anim_path_ease_in_out);
@@ -223,16 +249,13 @@ void ui_intro_start(lv_obj_t *scr, const void *custom_img)
         lv_image_set_src(logo, custom_img);
         lv_obj_center(logo);
         lv_obj_move_to_index(logo, 0); /* slika je pozadina, rub ide preko */
-        lv_obj_set_style_opa(logo, LV_OPA_TRANSP, 0);
+        fade(logo, 0);
         lv_obj_add_flag(s_audi, LV_OBJ_FLAG_HIDDEN);
         anim(logo, a_opa, 0, 255, 1900, 500, lv_anim_path_ease_out);
     } else {
         logo = ui_label(scr, &font_logo, UI_TEXT, "TT", 0, -14);
         lv_obj_set_style_text_letter_space(logo, -4, 0);
-        lv_obj_update_layout(logo);
-        lv_obj_set_style_transform_pivot_x(logo, lv_obj_get_width(logo) / 2, 0);
-        lv_obj_set_style_transform_pivot_y(logo, lv_obj_get_height(logo) / 2, 0);
-        lv_obj_set_style_opa(logo, LV_OPA_TRANSP, 0);
+        fade(logo, 0);
         anim(logo, a_slam, 0, 1000, 1900, 260, lv_anim_path_ease_in);
     }
 
@@ -246,7 +269,7 @@ void ui_intro_start(lv_obj_t *scr, const void *custom_img)
     lv_obj_set_style_arc_color(hit, lv_color_hex(UI_BLUE_LIGHT), LV_PART_MAIN);
     lv_obj_set_style_arc_opa(hit, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_remove_flag(hit, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_set_style_opa(hit, LV_OPA_TRANSP, 0);
+    fade(hit, 0);
     anim(hit, a_opa, 255, 0, 2160, 650, lv_anim_path_ease_out);
     lv_obj_t *w3 = ring(scr, 3, UI_TEXT);
     anim(w3, a_wave, 250, 1000, 2160, 450, lv_anim_path_ease_out);
@@ -273,4 +296,8 @@ void ui_intro_start(lv_obj_t *scr, const void *custom_img)
         s_sub = type_label(scr, &font_txt, UI_SUB, SUB_TXT, 4, 84);
         anim(s_sub, a_sub, 0, (int32_t)strlen(SUB_TXT), 2450, 650, NULL);
     }
+
+    /* kraj: kratko zatamnjenje u crno, pa prvi ekran */
+    lv_obj_t *cover = dot(scr, 466, 0x000000);
+    anim(cover, a_opa, 0, 255, UI_BOOT_MS - 320, 300, lv_anim_path_ease_in);
 }

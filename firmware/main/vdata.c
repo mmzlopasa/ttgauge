@@ -146,6 +146,13 @@ void vdata_demo_update(uint32_t dt_ms)
     }
 
     v->intake_c = 31.0f + 3.0f * sinf(s_total_ms * 0.0003f);
-    v->coolant_c = 90.0f + 2.0f * sinf(s_total_ms * 0.0001f);
-    v->oil_c = 102.0f + 6.0f * sinf(s_total_ms * 0.00007f);
+    /* hladan start: voda se zagrije za ~2 min, ulje za ~3 min (kao pravi motor) */
+    {
+        const float wc = fminf(1.0f, s_total_ms / 120000.0f);
+        const float wo = fminf(1.0f, s_total_ms / 180000.0f);
+        const float ec = 1.0f - (1.0f - wc) * (1.0f - wc);
+        const float eo = 1.0f - (1.0f - wo) * (1.0f - wo);
+        v->coolant_c = 28.0f + (90.0f - 28.0f) * ec + 2.0f * ec * sinf(s_total_ms * 0.0001f);
+        v->oil_c = 24.0f + (102.0f - 24.0f) * eo + 6.0f * eo * sinf(s_total_ms * 0.00007f);
+    }
 }

@@ -32,12 +32,38 @@ void ui_start(void)
 {
     const uint32_t t0 = lv_tick_get();
 
-    /* 1) Boot ekran odmah */
+    /* 1) Crni boot ekran odmah */
     bsp_display_lock(-1);
     lv_obj_t *boot = lv_obj_create(NULL);
     lv_obj_remove_flag(boot, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_style_bg_color(boot, lv_color_black(), 0);
     lv_obj_set_style_bg_opa(boot, LV_OPA_COVER, 0);
+    lv_screen_load(boot);
+    bright_init();
+    bsp_display_unlock();
+
+    /* 2) Svi ekrani se grade PRIJE animacije, da je nista ne prekida */
+    static const page_fn_t makers[] = {
+        ui_clock_create, ui_gauge_create, ui_temps_create, ui_intake_create, ui_edata_create,
+        ui_fuel_create, ui_cyl_create, ui_perf_create, ui_gforce_create, ui_ghost_create,
+    };
+    enum { N = sizeof(makers) / sizeof(makers[0]) };
+    lv_obj_t *pages[N];
+    for (int i = 0; i < N; i++) {
+        bsp_display_lock(-1);
+        pages[i] = makers[i]();
+        bsp_display_unlock();
+    }
+
+    bsp_display_lock(-1);
+    ui_nav_init(pages, N);
+    ui_custom_load_all();
+    ui_nav_set_order(g_settings.order, g_settings.order_n);
+    ui_bright_create();
+    lv_timer_create(demo_tick, 33, NULL);
+    ESP_LOGI(TAG, "Ekrani izgradjeni za %u ms", (unsigned)lv_tick_elaps(t0));
+
+    /* 3) Animacija paljenja, pa odmah prvi ekran (bez skupog pretapanja) */
     const void *custom = NULL;
     struct stat st;
     if (stat(UI_BOOT_DATA_VFS, &st) == 0) {
@@ -48,34 +74,7 @@ void ui_start(void)
         custom = UI_BOOT_FILE_LVGL;
     }
     ui_intro_start(boot, custom);
-    lv_screen_load(boot);
-    bright_init();   /* svjetlina tek sad, ekran je crn */
-    bsp_display_unlock();
-
-    /* 2) Ekrani, svaki pod kratkim lockom */
-    static const page_fn_t makers[] = {
-        ui_clock_create, ui_gauge_create, ui_temps_create, ui_intake_create, ui_edata_create,
-        ui_fuel_create, ui_cyl_create, ui_perf_create, ui_gforce_create,
-    };
-    enum { N = sizeof(makers) / sizeof(makers[0]) };
-    lv_obj_t *pages[N];
-    for (int i = 0; i < N; i++) {
-        bsp_display_lock(-1);
-        pages[i] = makers[i]();
-        bsp_display_unlock();
-    }
-
-    /* 3) Navigacija, svjetlina, demo i prijelaz na sat */
-    bsp_display_lock(-1);
-    ui_nav_init(pages, N);
-    ui_custom_load_all();
-    ui_nav_set_order(g_settings.order, g_settings.order_n);
-    ui_bright_create();
-    lv_timer_create(demo_tick, 33, NULL);
-    const uint32_t spent = lv_tick_elaps(t0);
-    const uint32_t wait = spent < UI_BOOT_MS ? UI_BOOT_MS - spent : 0;
-    ESP_LOGI(TAG, "Ekrani izgradjeni za %u ms", (unsigned)spent);
-    lv_screen_load_anim(pages[ui_nav_first_id()], LV_SCREEN_LOAD_ANIM_FADE_IN, UI_FADE_MS, wait, true);
+    lv_screen_load_anim(pages[ui_nav_first_id()], LV_SCREEN_LOAD_ANIM_NONE, 0, UI_BOOT_MS, true);
     g_ui_ready = true;
     bsp_display_unlock();
 }

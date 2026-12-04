@@ -6,7 +6,6 @@
  * postavlja aplikacija na mobitelu (ui_nav_set_order). */
 
 #define NAV_MAX_PAGES  UI_ID_MAX
-#define NAV_ANIM_MS    200
 #define DOT_SIZE       8
 #define DOT_GAP        7
 #define DOT_ACTIVE_W   20
@@ -56,98 +55,18 @@ static int pos_of(int id)
     return -1;
 }
 
-/* ---------- Brzi prijelaz ----------
- * Umjesto da LVGL u svakom koraku animacije iscrtava oba ekrana sa svim
- * elementima, jednom napravimo "fotografiju" trenutnog i sljedeceg ekrana
- * (snapshot u PSRAM) i pomicemo samo te dvije slike. Svaki korak je onda
- * samo kopiranje piksela, pa je animacija glatka i brza. */
+/* ---------- Prijelaz ----------
+ * Trenutni: novi ekran se samo ucita, bez animacije (najbrze moguce). */
 
-#define SCR_W 466
-
-static lv_obj_t *s_tr_scr;
-static lv_obj_t *s_tr_a;
-static lv_obj_t *s_tr_b;
-static lv_draw_buf_t *s_buf_a;
-static lv_draw_buf_t *s_buf_b;
-static int s_tr_dir;
-static int s_target = -1;
-
-static bool tr_prepare(void)
-{
-    if (s_tr_scr) {
-        return true;
-    }
-    s_buf_a = lv_draw_buf_create(SCR_W, SCR_W, LV_COLOR_FORMAT_RGB565, LV_STRIDE_AUTO);
-    s_buf_b = lv_draw_buf_create(SCR_W, SCR_W, LV_COLOR_FORMAT_RGB565, LV_STRIDE_AUTO);
-    if (!s_buf_a || !s_buf_b) {
-        if (s_buf_a) {
-            lv_draw_buf_destroy(s_buf_a);
-        }
-        if (s_buf_b) {
-            lv_draw_buf_destroy(s_buf_b);
-        }
-        s_buf_a = s_buf_b = NULL;
-        return false;
-    }
-    s_tr_scr = lv_obj_create(NULL);
-    lv_obj_remove_flag(s_tr_scr, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_style_bg_color(s_tr_scr, lv_color_black(), 0);
-    lv_obj_set_style_bg_opa(s_tr_scr, LV_OPA_COVER, 0);
-    s_tr_a = lv_image_create(s_tr_scr);
-    s_tr_b = lv_image_create(s_tr_scr);
-    return true;
-}
-
-static void tr_exec(void *var, int32_t v)
-{
-    (void)var;
-    lv_obj_set_x(s_tr_a, -s_tr_dir * v);
-    lv_obj_set_x(s_tr_b, s_tr_dir * (SCR_W - v));
-}
-
-static void tr_done(lv_anim_t *a)
-{
-    (void)a;
-    lv_screen_load(s_pages[s_order[s_target]]);
-    s_target = -1;
-}
 
 static void go_to(int idx, int dir)
 {
-    if (idx < 0 || idx >= s_order_n || idx == s_current || s_target >= 0) {
+    (void)dir;
+    if (idx < 0 || idx >= s_order_n || idx == s_current) {
         return;
     }
-    lv_obj_t *from = s_pages[s_order[s_current]];
-    lv_obj_t *to = s_pages[s_order[idx]];
     s_current = idx;
-
-    if (!tr_prepare() ||
-        lv_snapshot_take_to_draw_buf(from, LV_COLOR_FORMAT_RGB565, s_buf_a) != LV_RESULT_OK ||
-        lv_snapshot_take_to_draw_buf(to, LV_COLOR_FORMAT_RGB565, s_buf_b) != LV_RESULT_OK) {
-        /* rezerva: obicna LVGL animacija */
-        lv_screen_load_anim(to, dir > 0 ? LV_SCREEN_LOAD_ANIM_MOVE_LEFT : LV_SCREEN_LOAD_ANIM_MOVE_RIGHT,
-                            NAV_ANIM_MS, 0, false);
-        return;
-    }
-
-    lv_image_set_src(s_tr_a, NULL);
-    lv_image_set_src(s_tr_b, NULL);
-    lv_image_set_src(s_tr_a, s_buf_a);
-    lv_image_set_src(s_tr_b, s_buf_b);
-    s_tr_dir = dir;
-    tr_exec(NULL, 0);
-    s_target = idx;
-    lv_screen_load(s_tr_scr);
-
-    lv_anim_t a;
-    lv_anim_init(&a);
-    lv_anim_set_var(&a, s_tr_scr);
-    lv_anim_set_exec_cb(&a, tr_exec);
-    lv_anim_set_values(&a, 0, SCR_W);
-    lv_anim_set_duration(&a, NAV_ANIM_MS);
-    lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
-    lv_anim_set_completed_cb(&a, tr_done);
-    lv_anim_start(&a);
+    lv_screen_load(s_pages[s_order[idx]]);
 }
 
 void ui_nav_step(int delta)
@@ -236,11 +155,7 @@ void ui_nav_unregister(int id)
     if (n == 0) {
         ids[n++] = 0;
     }
-    if (s_target >= 0 && s_tr_scr) {
-        lv_anim_delete(s_tr_scr, NULL);
-        s_target = -1;
-    }
-    if (lv_screen_active() == s_pages[id] || lv_screen_active() == s_tr_scr) {
+    if (lv_screen_active() == s_pages[id]) {
         lv_screen_load(s_pages[ids[0]]);
     }
     s_pages[id] = NULL;
@@ -276,7 +191,7 @@ void ui_nav_set_order(const uint8_t *ids, int n)
         s_current = p;
     } else {
         s_current = 0;
-        if (s_target < 0 && cur_id < NAV_MAX_PAGES && s_pages[cur_id] && lv_screen_active() == s_pages[cur_id]) {
+        if (cur_id < NAV_MAX_PAGES && s_pages[cur_id] && lv_screen_active() == s_pages[cur_id]) {
             lv_screen_load(s_pages[s_order[0]]);
         }
     }
@@ -312,7 +227,7 @@ int ui_nav_first_id(void)
 void ui_nav_jump_id(int id)
 {
     const int p = pos_of(id);
-    if (p < 0 || s_target >= 0) {
+    if (p < 0) {
         return;
     }
     s_current = p;

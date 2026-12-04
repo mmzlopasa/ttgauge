@@ -345,7 +345,7 @@ private fun PagesTab(vm: MainViewModel, onEdit: (Int, ScreenDef) -> Unit) {
     val customs by vm.customs.collectAsState()
     val scope = rememberCoroutineScope()
     val c = cfg ?: GaugeConfig()
-    val allIds = (0..8).toList() + customs.keys.sorted().map { 16 + it }
+    val allIds = PAGE_LABELS_HR.indices.toList() + customs.keys.sorted().map { 16 + it }
     fun nameOf(id: Int) = if (id < 16) PAGE_LABELS_HR.getOrElse(id) { "Ekran $id" } else (customs[id - 16] ?: "Vlastiti ekran")
 
     var order by remember(cfg, customs) { mutableStateOf(c.order.filter { it in allIds }) }

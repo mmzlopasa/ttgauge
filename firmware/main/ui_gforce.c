@@ -38,6 +38,54 @@ typedef struct {
 static qmi8658_dev_t s_imu;
 static bool s_imu_ok;
 
+/* Senzor se cita u vlastitoj niti: crtanje zaslona nikad ne ceka I2C sabirnicu. */
+static volatile float s_acc[3];
+static volatile bool s_acc_ok;
+
+#ifdef ESP_PLATFORM
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "freertos/idf_additions.h"
+#include "esp_heap_caps.h"
+
+static void imu_task(void *arg)
+{
+    (void)arg;
+    for (;;) {
+        qmi8658_data_t d;
+        if (qmi8658_read_sensor_data(&s_imu, &d) == ESP_OK) {
+            s_acc[0] = d.accelX;
+            s_acc[1] = d.accelY;
+            s_acc[2] = d.accelZ;
+            s_acc_ok = true;
+        }
+        vTaskDelay(pdMS_TO_TICKS(UPDATE_MS));
+    }
+}
+#endif
+
+static bool imu_get(float a[3])
+{
+#ifdef ESP_PLATFORM
+    if (!s_acc_ok) {
+        return false;
+    }
+    a[0] = s_acc[0];
+    a[1] = s_acc[1];
+    a[2] = s_acc[2];
+    return true;
+#else
+    qmi8658_data_t d;
+    if (qmi8658_read_sensor_data(&s_imu, &d) != ESP_OK) {
+        return false;
+    }
+    a[0] = d.accelX;
+    a[1] = d.accelY;
+    a[2] = d.accelZ;
+    return true;
+#endif
+}
+
 static float s_g0[3];          /* vektor gravitacije iz kalibracije, m/s2 */
 static float s_acc_sum[3];
 static int s_cal_n;
@@ -113,11 +161,10 @@ static void gforce_update(lv_timer_t *t)
     if (!s_imu_ok) {
         return;
     }
-    qmi8658_data_t d;
-    if (qmi8658_read_sensor_data(&s_imu, &d) != ESP_OK) {
+    float a[3];
+    if (!imu_get(a)) {
         return;
     }
-    const float a[3] = { d.accelX, d.accelY, d.accelZ };
 
     if (s_cal_n < CAL_SAMPLES) {
         for (int i = 0; i < 3; i++) {
@@ -237,6 +284,9 @@ lv_obj_t *ui_gforce_create(void)
         qmi8658_set_accel_unit_mps2(&s_imu, true);
         qmi8658_write_register(&s_imu, QMI8658_CTRL5, 0x03);
         s_imu_ok = true;
+#ifdef ESP_PLATFORM
+        xTaskCreateWithCaps(imu_task, "imu", 3072, NULL, 4, NULL, MALLOC_CAP_SPIRAM);
+#endif
     } else {
         ESP_LOGW(TAG, "QMI8658 nije pronaden (%s)", esp_err_to_name(err));
         lv_label_set_text(s_total_lbl, "IMU ?");
