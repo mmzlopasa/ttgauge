@@ -126,6 +126,11 @@ lv_display_t *disp_start(void)
         },
     };
 
+    /* LVGL stog u PSRAM-u: kod se izvrsava iz PSRAM-a (XIP), pa je to sigurno i kod
+     * rada s flashom, a cuva se ~10 KB interne memorije koja treba Bluetoothu i WiFi-ju. */
+    cfg.lv_adapter_cfg.stack_in_psram = true;
+    cfg.lv_adapter_cfg.task_stack_size = 12 * 1024;
+
     if (esp_lv_adapter_init(&cfg.lv_adapter_cfg) != ESP_OK) {
         ESP_LOGE(TAG, "adapter init");
         return NULL;

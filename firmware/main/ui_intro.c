@@ -19,8 +19,8 @@ typedef struct {
     int16_t r_end;
 } spark_t;
 
-static spark_t s_sp[N_SPARK * 2];
-static ui_ring_t s_ring;
+static spark_t *s_sp;     /* u PSRAM-u (malloc), ne trosi internu memoriju */
+static ui_ring_t *s_ring;
 static lv_obj_t *s_audi, *s_sub;
 static const char *const AUDI_TXT = "AUDI";
 static const char *const SUB_TXT = "3.2 V6 QUATTRO";
@@ -173,6 +173,13 @@ static void burst(lv_obj_t *scr, spark_t *sp, int n, uint32_t delay, int r_min, 
 
 void ui_intro_start(lv_obj_t *scr, const void *custom_img)
 {
+    if (!s_sp) {
+        s_sp = calloc(N_SPARK * 2, sizeof(spark_t));
+        s_ring = calloc(1, sizeof(ui_ring_t));
+    }
+    if (!s_sp || !s_ring) {
+        return; /* bez animacije, ali paljenje ide dalje */
+    }
     /* 1) Iskra (0 - 600 ms) */
     lv_obj_t *core = dot(scr, 4, UI_TEXT);
     lv_obj_set_style_shadow_width(core, 24, 0);
@@ -201,9 +208,9 @@ void ui_intro_start(lv_obj_t *scr, const void *custom_img)
     lv_obj_remove_flag(rc, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_style_opa(rc, LV_OPA_TRANSP, 0);
     anim(rc, a_opa, 0, 255, 900, 300, NULL);
-    ui_ring_create(&s_ring, rc, 72, 0, 360, UI_SEG_R_IN, UI_SEG_R_OUT, UI_SEG_W, 0.8f, true);
-    ui_ring_set(&s_ring, 0);
-    anim(&s_ring, a_ring, 0, 1000, 1000, 1000, lv_anim_path_ease_in_out);
+    ui_ring_create(s_ring, rc, 72, 0, 360, UI_SEG_R_IN, UI_SEG_R_OUT, UI_SEG_W, 0.8f, true);
+    ui_ring_set(s_ring, 0);
+    anim(s_ring, a_ring, 0, 1000, 1000, 1000, lv_anim_path_ease_in_out);
 
     /* 4) AUDI slovo po slovo (1150 - 1650 ms) */
     s_audi = type_label(scr, &font_txt_b, UI_TEXT, AUDI_TXT, 12, -96);
