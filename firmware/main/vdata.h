@@ -29,6 +29,7 @@ typedef struct {
     float ltft_pct;         /* dugorocna korekcija goriva */
     float knock_deg[VDATA_CYL]; /* povucen kut paljenja po cilindru (0 ili negativno) */
     float torque_nm;        /* procjena */
+    float cat_c;            /* temperatura katalizatora (OBD PID 0x3C) */
     bool demo;              /* true dok podaci dolaze iz demo generatora */
 } vdata_t;
 

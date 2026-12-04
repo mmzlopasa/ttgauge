@@ -10,7 +10,7 @@ static const char *TAG = "settings";
 settings_t g_settings;
 
 const char *const g_page_names[UI_PAGE_COUNT] = {
-    "Clock", "Engine", "Temps", "Intake", "Live data", "Fuel", "Knock", "0-100", "G-force", "Ghost", "GPS", "Map",
+    "Clock", "Engine", "Temps", "Intake", "Live data", "Fuel", "Knock", "0-100", "G-force", "Ghost", "GPS", "Map", "Dyno", "Top pulls", "Exhaust",
 };
 
 static void defaults(void)
@@ -20,6 +20,9 @@ static void defaults(void)
     }
     g_settings.order_n = UI_PAGE_COUNT;
     g_settings.demo = true;
+    g_settings.shift_rpm = 6200;
+    g_settings.shift_cold = 4500;
+    g_settings.cold_oil = 70;
 }
 
 void settings_load(void)
@@ -65,6 +68,17 @@ void settings_load(void)
             g_settings.order_n++;
         }
     }
+    uint16_t u16;
+    if (nvs_get_u16(h, "sh", &u16) == ESP_OK && u16 >= 2000 && u16 <= 9000) {
+        g_settings.shift_rpm = u16;
+    }
+    if (nvs_get_u16(h, "shc", &u16) == ESP_OK && u16 >= 2000 && u16 <= 9000) {
+        g_settings.shift_cold = u16;
+    }
+    uint8_t co;
+    if (nvs_get_u8(h, "co", &co) == ESP_OK && co >= 20 && co <= 120) {
+        g_settings.cold_oil = co;
+    }
     uint8_t v;
     if (nvs_get_u8(h, "demo", &v) == ESP_OK) {
         g_settings.demo = v != 0;
@@ -82,6 +96,9 @@ void settings_save(void)
     nvs_set_blob(h, "order", g_settings.order, g_settings.order_n);
     nvs_set_u8(h, "demo", g_settings.demo ? 1 : 0);
     nvs_set_u8(h, "pages", UI_PAGE_COUNT);
+    nvs_set_u16(h, "sh", g_settings.shift_rpm);
+    nvs_set_u16(h, "shc", g_settings.shift_cold);
+    nvs_set_u8(h, "co", g_settings.cold_oil);
     nvs_commit(h);
     nvs_close(h);
 }

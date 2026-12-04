@@ -14,9 +14,10 @@ CULTS_FRONT_Z = 0;                     // z prednje plohe Cults modela (ako nije
 
 /* ---------- Plocica (Waveshare 1.75, mjeri pomicnom mjerkom i ispravi) ---------- */
 board_d      = 48.96;   // promjer okrugle plocice/zaslona
-board_depth  = 10.4;    // ukupna dubina od stakla do najdublje komponente
+board_depth  = 11.8;    // izmjereno: ukupna debljina s GPS modulom
 rim_t        = 4.6;     // debljina RUBA modula (staklo + PCB na obodu) - iza toga hvataju kvacice
-view_d       = 45.6;    // vidljivi otvor (aktivna povrsina ~44.4 mm)
+glass_d      = 43.9;    // izmjereno: promjer kruga zaslona (rub stakla)
+view_d       = glass_d - 0.4;  // vidljivi otvor: rub kucista prekrije 0.2 mm ruba stakla
 // pravokutni "jezicak" s 8-pinskim konektorom ispod kruga (vidi fotku plocice)
 tab_w        = 24.0;    // sirina jezicka
 tab_out      = 6.0;     // koliko jezicak strsi ispod kruga

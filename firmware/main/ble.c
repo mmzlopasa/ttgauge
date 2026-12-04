@@ -112,6 +112,9 @@ static char *config_json(void)
     cJSON_AddNumberToObject(o, "day", day);
     cJSON_AddNumberToObject(o, "night", night);
     cJSON_AddBoolToObject(o, "demo", g_settings.demo);
+    cJSON_AddNumberToObject(o, "shift", g_settings.shift_rpm);
+    cJSON_AddNumberToObject(o, "shift_cold", g_settings.shift_cold);
+    cJSON_AddNumberToObject(o, "cold_oil", g_settings.cold_oil);
     cJSON *arr = cJSON_AddArrayToObject(o, "order");
     for (int i = 0; i < g_settings.order_n; i++) {
         cJSON_AddItemToArray(arr, cJSON_CreateNumber(g_settings.order[i]));
@@ -168,6 +171,21 @@ static void config_apply(const char *json)
     const cJSON *order = cJSON_GetObjectItem(o, "order");
 
     bool save = false;
+    const cJSON *sh = cJSON_GetObjectItem(o, "shift");
+    const cJSON *shc = cJSON_GetObjectItem(o, "shift_cold");
+    const cJSON *co = cJSON_GetObjectItem(o, "cold_oil");
+    if (cJSON_IsNumber(sh) && sh->valueint >= 2000 && sh->valueint <= 9000) {
+        g_settings.shift_rpm = (uint16_t)sh->valueint;
+        save = true;
+    }
+    if (cJSON_IsNumber(shc) && shc->valueint >= 2000 && shc->valueint <= 9000) {
+        g_settings.shift_cold = (uint16_t)shc->valueint;
+        save = true;
+    }
+    if (cJSON_IsNumber(co) && co->valueint >= 20 && co->valueint <= 120) {
+        g_settings.cold_oil = (uint8_t)co->valueint;
+        save = true;
+    }
     if (cJSON_IsBool(demo)) {
         g_settings.demo = cJSON_IsTrue(demo);
         g_vdata.demo = g_settings.demo;

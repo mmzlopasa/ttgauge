@@ -104,6 +104,10 @@ static bool run_step(run_t *r, float prev, float speed, uint32_t now)
     return false;
 }
 
+static lv_obj_t *s_tint;        /* zeleni sjaj cijelog zaslona kod novog rekorda */
+static uint32_t s_best_t0;
+static int s_tint_on = -1;
+
 static void fmt_ms(char *buf, size_t n, uint32_t ms)
 {
     lv_snprintf(buf, n, "%u.%02u", (unsigned)(ms / 1000), (unsigned)((ms % 1000) / 10));
@@ -122,12 +126,13 @@ static void status_set(status_t st)
         ui_chip_style(s_status, UI_BLUE_LIGHT, UI_PANEL, LV_OPA_COVER, UI_BLUE_DEEP);
         break;
     case ST_GO:
-        lv_label_set_text(l, IC_BOLT "  GO");
-        ui_chip_style(s_status, UI_TEXT, UI_BLUE, LV_OPA_COVER, UI_BLUE);
+        lv_label_set_text(l, IC_BOLT "  GO GO GO");
+        ui_chip_style(s_status, 0x1A1200, 0xFFC83D, LV_OPA_COVER, 0xFFC83D);
         break;
     case ST_BEST:
         lv_label_set_text(l, IC_TROPHY "  NEW BEST");
-        ui_chip_style(s_status, UI_TEXT, UI_RED, LV_OPA_COVER, UI_RED);
+        ui_chip_style(s_status, 0x06210B, 0x3CFF6E, LV_OPA_COVER, 0x3CFF6E);
+        s_best_t0 = lv_tick_get();
         break;
     default:
         lv_label_set_text(l, IC_TIMER "  ARMED");
@@ -172,7 +177,27 @@ static void perf_update(lv_timer_t *t)
     const int red = r->state == RUN_DONE && r->new_best;
     if (red != s_time_red) {
         s_time_red = red;
-        lv_obj_set_style_text_color(s_time, lv_color_hex(red ? UI_RED : UI_TEXT), 0);
+        lv_obj_set_style_text_color(s_time, lv_color_hex(red ? 0x3CFF6E : UI_TEXT), 0);
+    }
+
+    /* novi rekord: zaslon tri puta zasja zeleno, pa ostaje blagi sjaj 4 s */
+    {
+        const uint32_t dt = s_best_t0 ? now - s_best_t0 : 99999;
+        int on = 0;
+        if (dt < 900) {
+            on = ((dt / 150) % 2) ? 0 : 2;
+        } else if (dt < 5000) {
+            on = 1;
+        }
+        if (on != s_tint_on) {
+            s_tint_on = on;
+            if (on) {
+                lv_obj_remove_flag(s_tint, LV_OBJ_FLAG_HIDDEN);
+                lv_obj_set_style_bg_opa(s_tint, on == 2 ? 140 : 50, 0);
+            } else {
+                lv_obj_add_flag(s_tint, LV_OBJ_FLAG_HIDDEN);
+            }
+        }
     }
 
     if (r->state == RUN_RUNNING) {
@@ -219,6 +244,13 @@ lv_obj_t *ui_perf_create(void)
     s_b.best_ms = best_load(NVS_KEY_B);
 
     lv_obj_t *scr = ui_screen();
+    s_tint = lv_obj_create(scr);
+    lv_obj_remove_style_all(s_tint);
+    lv_obj_set_size(s_tint, 466, 466);
+    lv_obj_center(s_tint);
+    lv_obj_set_style_bg_color(s_tint, lv_color_hex(0x0F7A2A), 0);
+    lv_obj_remove_flag(s_tint, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(s_tint, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_event_cb(scr, tap_cb, LV_EVENT_SHORT_CLICKED, NULL);
 
     /* Prsten brzine 0-200 km/h */

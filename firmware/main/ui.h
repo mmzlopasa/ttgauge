@@ -26,6 +26,9 @@ lv_obj_t *ui_clock_create(void);
 lv_obj_t *ui_ghost_create(void);   /* maskota GHOST */
 lv_obj_t *ui_gps_create(void);     /* GPS brzina, kompas, sateliti */
 lv_obj_t *ui_map_create(void);     /* karta s GPS polozajem (SD kartica) */
+lv_obj_t *ui_dyno_create(void);    /* krivulja snage i momenta */
+lv_obj_t *ui_toppulls_create(void);/* 10 najboljih poteza */
+lv_obj_t *ui_exhaust_create(void); /* katalizator, AFR */
 
 /* Stvara ekran mjeraca okretaja (za sada s demo podacima). */
 lv_obj_t *ui_gauge_create(void);
@@ -65,6 +68,9 @@ typedef enum {
     UI_PAGE_GHOST,
     UI_PAGE_GPS,
     UI_PAGE_MAP,
+    UI_PAGE_DYNO,
+    UI_PAGE_TOPPULLS,
+    UI_PAGE_EXHAUST,
     UI_PAGE_COUNT
 } ui_page_id_t;
 

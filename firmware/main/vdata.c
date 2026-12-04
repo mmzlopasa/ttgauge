@@ -133,6 +133,11 @@ void vdata_demo_update(uint32_t dt_ms)
     v->ltft_pct = 1.6f;
     v->torque_nm = approach(v->torque_nm, wot ? torque_curve(v->rpm) : (cut ? -25.0f : 18.0f), kf);
     v->battery_v = 14.05f + 0.1f * sinf(s_total_ms * 0.0007f);
+    /* katalizator: grije se s opterecenjem, sporo (toplinska tromost) */
+    {
+        const float tgt = (cut ? 380.0f : 430.0f) + v->load_pct * 4.6f + v->rpm * 0.012f;
+        v->cat_c = approach(v->cat_c < 20.0f ? 20.0f : v->cat_c, tgt, 0.0025f * k);
+    }
 
     /* Povremeno malo povucenog paljenja na pojedinim cilindrima pod punim gasom */
     for (int i = 0; i < VDATA_CYL; i++) {

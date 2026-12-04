@@ -3,6 +3,7 @@
 #include "bright.h"
 #include "settings.h"
 #include "ui_custom.h"
+#include "pulls.h"
 
 #include <sys/stat.h>
 #include "esp_log.h"
@@ -13,6 +14,12 @@ static const char *TAG = "ui_boot";
 volatile bool g_ui_ready;
 
 /* Demo podaci o voznji dok ne spojimo CAN. */
+static void pulls_tick(lv_timer_t *t)
+{
+    (void)t;
+    pulls_step(50);
+}
+
 static void demo_tick(lv_timer_t *t)
 {
     static uint32_t s_last;
@@ -42,11 +49,13 @@ void ui_start(void)
     bright_init();
     bsp_display_unlock();
 
+    pulls_init();
+
     /* 2) Svi ekrani se grade PRIJE animacije, da je nista ne prekida */
     static const page_fn_t makers[] = {
         ui_clock_create, ui_gauge_create, ui_temps_create, ui_intake_create, ui_edata_create,
         ui_fuel_create, ui_cyl_create, ui_perf_create, ui_gforce_create, ui_ghost_create,
-        ui_gps_create, ui_map_create,
+        ui_gps_create, ui_map_create, ui_dyno_create, ui_toppulls_create, ui_exhaust_create,
     };
     enum { N = sizeof(makers) / sizeof(makers[0]) };
     lv_obj_t *pages[N];
@@ -62,6 +71,7 @@ void ui_start(void)
     ui_nav_set_order(g_settings.order, g_settings.order_n);
     ui_bright_create();
     lv_timer_create(demo_tick, 33, NULL);
+    lv_timer_create(pulls_tick, 50, NULL);
     ESP_LOGI(TAG, "Ekrani izgradjeni za %u ms", (unsigned)lv_tick_elaps(t0));
 
     /* 3) Animacija paljenja, pa odmah prvi ekran (bez skupog pretapanja) */

@@ -9,6 +9,9 @@ typedef struct {
     uint8_t order[UI_ID_MAX];       /* vidljivi ekrani redom (ID-evi) */
     uint8_t order_n;
     bool demo;                      /* demo voznja dok nema podataka iz auta */
+    uint16_t shift_rpm;             /* SHIFT svjetlo (toplo) */
+    uint16_t shift_cold;            /* SHIFT svjetlo dok je ulje hladno */
+    uint8_t cold_oil;               /* ispod ove temperature ulja motor je "hladan" */
 } settings_t;
 
 extern settings_t g_settings;

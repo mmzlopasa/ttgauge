@@ -1,6 +1,7 @@
 #include "ui.h"
 #include "ui_theme.h"
 #include "vdata.h"
+#include "settings.h"
 
 #include <math.h>
 #include <stdbool.h>
@@ -103,9 +104,13 @@ static void gauge_update(lv_timer_t *t)
     lv_label_set_text_fmt(s_water_lbl, "%d\xC2\xB0", (int)lroundf(v->coolant_c));
     lv_label_set_text_fmt(s_intake_lbl, "%d\xC2\xB0", (int)lroundf(v->intake_c));
 
-    if (v->rpm >= VDATA_RPM_RED) {
+    /* hladan motor: SHIFT ranije (postavlja se u aplikaciji) */
+    const bool cold = v->oil_c < g_settings.cold_oil;
+    const float shift = cold ? g_settings.shift_cold : g_settings.shift_rpm;
+    const float flash = cold ? shift + 500.0f : (float)VDATA_RPM_RED;
+    if (v->rpm >= flash) {
         shift_set(((lv_tick_get() / 100) & 1) ? 2 : 1);
-    } else if (v->rpm >= SHIFT_RPM) {
+    } else if (v->rpm >= shift) {
         shift_set(1);
     } else {
         shift_set(0);

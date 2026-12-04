@@ -19,6 +19,21 @@ static lv_obj_t *s_fill[VDATA_CYL];
 static lv_obj_t *s_cap[VDATA_CYL];
 static lv_obj_t *s_val[VDATA_CYL];
 static int8_t s_state[VDATA_CYL];
+static lv_obj_t *s_worst;
+static float s_worst_v;
+static int s_worst_cyl;
+static uint32_t s_worst_t;
+
+#define HOLD_MS 15000
+#define COL_OK   UI_BLUE
+#define COL_MILD 0xFFA020
+#define COL_BAD  UI_RED
+
+/* 0 = cisto, 1 = blago (do 1.5 stupnja), 2 = jako */
+static int8_t sev(float k)
+{
+    return k > -0.05f ? 0 : (k > -1.55f ? 1 : 2);
+}
 
 static void cyl_update(lv_timer_t *t)
 {
@@ -34,7 +49,7 @@ static void cyl_update(lv_timer_t *t)
         if (h > BAR_H) {
             h = BAR_H;
         }
-        const int8_t st = h > 0;
+        const int8_t st = h > 0 ? sev(k) : 0;
         lv_obj_set_height(s_fill[i], h > 0 ? h : 1);
         if (st != s_state[i]) {
             s_state[i] = st;
@@ -43,8 +58,15 @@ static void cyl_update(lv_timer_t *t)
             } else {
                 lv_obj_add_flag(s_fill[i], LV_OBJ_FLAG_HIDDEN);
             }
-            lv_obj_set_style_bg_color(s_cap[i], lv_color_hex(st ? UI_RED : UI_BLUE), 0);
-            lv_obj_set_style_text_color(s_val[i], lv_color_hex(st ? UI_RED : UI_TEXT), 0);
+            const uint32_t col = st == 2 ? COL_BAD : (st == 1 ? COL_MILD : COL_OK);
+            lv_obj_set_style_bg_color(s_cap[i], lv_color_hex(col), 0);
+            lv_obj_set_style_bg_color(s_fill[i], lv_color_hex(col), 0);
+            lv_obj_set_style_text_color(s_val[i], lv_color_hex(st ? col : UI_TEXT), 0);
+        }
+        if (k < -0.05f && k <= s_worst_v) {   /* najgore povlacenje drzi se 15 s */
+            s_worst_v = k;
+            s_worst_cyl = i + 1;
+            s_worst_t = lv_tick_get();
         }
         if (st) {
             ui_fmt_fixed(b, sizeof(b), k, 1, false);
@@ -52,6 +74,18 @@ static void cyl_update(lv_timer_t *t)
         } else {
             lv_label_set_text(s_val[i], "0");
         }
+    }
+    if (s_worst_cyl && lv_tick_elaps(s_worst_t) > HOLD_MS) {
+        s_worst_cyl = 0;
+        s_worst_v = 0;
+    }
+    if (s_worst_cyl) {
+        ui_fmt_fixed(b, sizeof(b), s_worst_v, 1, false);
+        lv_label_set_text_fmt(s_worst, "WORST  CYL %d  %s\xC2\xB0", s_worst_cyl, b);
+        lv_obj_set_style_text_color(s_worst, lv_color_hex(sev(s_worst_v) == 2 ? COL_BAD : COL_MILD), 0);
+    } else {
+        lv_label_set_text(s_worst, "ALL CYLINDERS CLEAN");
+        lv_obj_set_style_text_color(s_worst, lv_color_hex(UI_SUB), 0);
     }
 }
 
@@ -106,7 +140,8 @@ lv_obj_t *ui_cyl_create(void)
         s_state[i] = 0;
     }
 
-    lv_obj_t *f = ui_label(scr, &font_txt, UI_DIM, "TIMING PULLED  \xC2\xB0", 0, BARS_Y + BAR_H / 2 + 66);
+    s_worst = ui_label(scr, &font_txt_b, UI_SUB, "", 0, BARS_Y + BAR_H / 2 + 66);
+    lv_obj_t *f = s_worst;
     lv_obj_set_style_text_letter_space(f, 2, 0);
 
     cyl_update(NULL);
