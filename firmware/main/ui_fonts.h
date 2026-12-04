@@ -8,6 +8,7 @@ LV_FONT_DECLARE(font_num_l);    /* 68 px, brojke . - + % ° i N */
 LV_FONT_DECLARE(font_num_m);    /* 36 px, sav ASCII + ° */
 LV_FONT_DECLARE(font_txt);      /* 16 px tekst + ikone */
 LV_FONT_DECLARE(font_txt_b);    /* 21 px podebljani tekst + ikone */
+LV_FONT_DECLARE(font_logo);     /* 150 px kurziv, samo "T" (animacija paljenja) */
 
 /* Ikone (UTF-8), rade u font_txt i font_txt_b */
 #define IC_OIL      "\xEE\xB0\x95"  /* U+EC15 */

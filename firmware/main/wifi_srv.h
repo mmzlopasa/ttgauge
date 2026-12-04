@@ -22,3 +22,6 @@ const char *wifi_srv_pass(void);
 
 /* true dok traje primanje firmwarea */
 bool wifi_srv_ota_busy(void);
+
+/* Zadnja greska pri paljenju WiFi-ja ("" ako je sve u redu) */
+const char *wifi_srv_err(void);

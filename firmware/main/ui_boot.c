@@ -12,9 +12,6 @@ static const char *TAG = "ui_boot";
 
 volatile bool g_ui_ready;
 
-/* Boot slika ugradena u firmware (main/boot_logo.c). */
-LV_IMAGE_DECLARE(boot_logo);
-
 /* Demo podaci o voznji dok ne spojimo CAN. */
 static void demo_tick(lv_timer_t *t)
 {
@@ -41,20 +38,16 @@ void ui_start(void)
     lv_obj_remove_flag(boot, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_style_bg_color(boot, lv_color_black(), 0);
     lv_obj_set_style_bg_opa(boot, LV_OPA_COVER, 0);
-    lv_obj_t *img = lv_image_create(boot);
+    const void *custom = NULL;
     struct stat st;
     if (stat(UI_BOOT_DATA_VFS, &st) == 0) {
         ESP_LOGI(TAG, "Boot slika s mobitela: %ld B", (long)st.st_size);
-        lv_image_set_src(img, UI_BOOT_DATA_LVGL);
+        custom = UI_BOOT_DATA_LVGL;
     } else if (stat(UI_BOOT_FILE_VFS, &st) == 0) {
         ESP_LOGI(TAG, "Boot slika: %s (%ld B)", UI_BOOT_FILE_VFS, (long)st.st_size);
-        lv_image_set_src(img, UI_BOOT_FILE_LVGL);
-    } else {
-        ESP_LOGI(TAG, "Boot slika: ugradena u firmware");
-        lv_image_set_src(img, &boot_logo);
+        custom = UI_BOOT_FILE_LVGL;
     }
-    lv_obj_center(img);
-    lv_obj_fade_in(img, 600, 0);
+    ui_intro_start(boot, custom);
     lv_screen_load(boot);
     bright_init();   /* svjetlina tek sad, ekran je crn */
     bsp_display_unlock();

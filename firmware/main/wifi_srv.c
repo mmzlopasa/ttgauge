@@ -17,6 +17,7 @@
 #include "esp_app_desc.h"
 #include "esp_timer.h"
 #include "esp_system.h"
+#include "esp_heap_caps.h"
 #include "nvs.h"
 
 static const char *TAG = "wifi";
@@ -230,6 +231,21 @@ static void http_start(void)
 
 /* ---------- WiFi ---------- */
 
+static char s_err[40];
+
+const char *wifi_srv_err(void)
+{
+    return s_err;
+}
+
+static esp_err_t fail(const char *what, esp_err_t e)
+{
+    snprintf(s_err, sizeof(s_err), "%s: %s", what, esp_err_to_name(e));
+    ESP_LOGE(TAG, "%s (slobodno interno %u B)", s_err,
+             (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
+    return e;
+}
+
 esp_err_t wifi_srv_start(void)
 {
     if (s_on) {
@@ -239,17 +255,22 @@ esp_err_t wifi_srv_start(void)
         if (!s_ssid[0]) {
             creds_init();
         }
-        ESP_ERROR_CHECK(esp_netif_init());
-        esp_err_t e = esp_event_loop_create_default();
+        esp_err_t e = esp_netif_init();
         if (e != ESP_OK && e != ESP_ERR_INVALID_STATE) {
-            return e;
+            return fail("netif", e);
         }
-        esp_netif_create_default_wifi_ap();
+        e = esp_event_loop_create_default();
+        if (e != ESP_OK && e != ESP_ERR_INVALID_STATE) {
+            return fail("event", e);
+        }
+        static esp_netif_t *s_ap;
+        if (!s_ap) {
+            s_ap = esp_netif_create_default_wifi_ap();
+        }
         wifi_init_config_t wcfg = WIFI_INIT_CONFIG_DEFAULT();
         esp_err_t err = esp_wifi_init(&wcfg);
         if (err != ESP_OK) {
-            ESP_LOGE(TAG, "esp_wifi_init: %s", esp_err_to_name(err));
-            return err;
+            return fail("wifi_init", err);
         }
         esp_wifi_set_storage(WIFI_STORAGE_RAM);
         s_inited = true;
@@ -264,13 +285,19 @@ esp_err_t wifi_srv_start(void)
     ap.ap.authmode = WIFI_AUTH_WPA2_PSK;
     ap.ap.pmf_cfg.required = false;
 
-    esp_wifi_set_mode(WIFI_MODE_AP);
-    esp_wifi_set_config(WIFI_IF_AP, &ap);
-    esp_err_t err = esp_wifi_start();
+    esp_err_t err = esp_wifi_set_mode(WIFI_MODE_AP);
     if (err != ESP_OK) {
-        ESP_LOGE(TAG, "esp_wifi_start: %s", esp_err_to_name(err));
-        return err;
+        return fail("mode", err);
     }
+    err = esp_wifi_set_config(WIFI_IF_AP, &ap);
+    if (err != ESP_OK) {
+        return fail("config", err);
+    }
+    err = esp_wifi_start();
+    if (err != ESP_OK) {
+        return fail("start", err);
+    }
+    s_err[0] = 0;
     http_start();
     s_on = true;
     ESP_LOGI(TAG, "WiFi ukljucen: %s", s_ssid);

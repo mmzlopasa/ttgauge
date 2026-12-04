@@ -8,6 +8,7 @@
 #include "esp_log.h"
 #include "esp_app_desc.h"
 #include "esp_system.h"
+#include "esp_heap_caps.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
@@ -133,6 +134,8 @@ static char *info_json(void)
     cJSON_AddStringToObject(w, "ssid", wifi_srv_ssid());
     cJSON_AddStringToObject(w, "pass", wifi_srv_pass());
     cJSON_AddStringToObject(w, "ip", WIFI_AP_IP);
+    cJSON_AddStringToObject(w, "err", wifi_srv_err());
+    cJSON_AddNumberToObject(o, "heap", (double)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
     cJSON_AddBoolToObject(o, "boot_custom", access("/data/boot.png", F_OK) == 0);
     cJSON *cus = cJSON_AddArrayToObject(o, "custom");
     for (int i = 0; i < UI_CUSTOM_MAX; i++) {

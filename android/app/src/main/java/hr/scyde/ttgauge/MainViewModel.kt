@@ -180,17 +180,38 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Ukljuci WiFi na zaslonu, spoji mobitel, izvrsi posao, iskljuci WiFi. */
     private suspend fun <T> viaWifi(title: String, block: suspend (Network, String) -> T): T {
+        val app = getApplication<Application>()
+        val lm = app.getSystemService(android.location.LocationManager::class.java)
+        if (lm != null && !lm.isLocationEnabled) {
+            runCatching {
+                app.startActivity(
+                    android.content.Intent(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS)
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+            }
+            throw IllegalStateException("Ukljuci Lokaciju na mobitelu (Android je trazi za WiFi zaslona) i pokusaj ponovno")
+        }
         job.value = WorkState(title, "Pali WiFi na zaslonu...")
         ble.command("wifi:on")
-        delay(2_500)
-        val inf = ble.readString(GaugeBle.INFO)?.let { GaugeInfo.parse(it) }
-            ?: throw IllegalStateException("Zaslon ne odgovara preko Bluetootha")
-        info.value = inf
-        job.value = WorkState(title, "Potvrdi spajanje na mrezu ${inf.ssid}")
+        /* cekaj da zaslon stvarno upali WiFi (do 12 s) */
+        var inf: GaugeInfo? = null
+        for (i in 0 until 12) {
+            delay(1_000)
+            inf = ble.readString(GaugeBle.INFO)?.let { GaugeInfo.parse(it) } ?: continue
+            if (inf.wifiOn || inf.wifiErr.isNotEmpty()) break
+        }
+        val ok = inf ?: throw IllegalStateException("Zaslon ne odgovara preko Bluetootha")
+        info.value = ok
+        if (!ok.wifiOn) {
+            val why = ok.wifiErr.ifEmpty { "nije se upalio" }
+            throw IllegalStateException("WiFi na zaslonu: $why (RAM ${ok.heap / 1024} kB)")
+        }
+        delay(1_500) // mreza treba trenutak da se pojavi u eteru
+        job.value = WorkState(title, "Potvrdi spajanje na mrezu ${ok.ssid}\n(lozinka ${ok.pass})")
         try {
-            return net.withGaugeWifi(inf.ssid, inf.pass) { network ->
+            return net.withGaugeWifi(ok.ssid, ok.pass) { network ->
                 delay(800)
-                block(network, inf.ip)
+                block(network, ok.ip)
             }
         } finally {
             runCatching { ble.command("wifi:off") }

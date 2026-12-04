@@ -3,7 +3,7 @@
 #include "lvgl.h"
 
 /* Trajanje boot ekrana prije prelaska na sat. */
-#define UI_BOOT_MS     2500
+#define UI_BOOT_MS     4300   /* trajanje animacije paljenja */
 #define UI_FADE_MS     500
 
 /* Boot slika (PNG 466x466): prvo ona poslana s mobitela, pa sa SD kartice, pa ugradena. */
@@ -19,6 +19,9 @@ extern volatile bool g_ui_ready;
 void ui_start(void);
 
 /* Stvara ekran s analognim satom i vraca ga (jos nije prikazan). */
+/* Animacija paljenja na boot ekranu; custom_img = boot slika s mobitela ili NULL */
+void ui_intro_start(lv_obj_t *scr, const void *custom_img);
+
 lv_obj_t *ui_clock_create(void);
 
 /* Stvara ekran mjeraca okretaja (za sada s demo podacima). */

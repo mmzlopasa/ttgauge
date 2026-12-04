@@ -65,6 +65,8 @@ data class GaugeInfo(
     val pass: String = "",
     val ip: String = "192.168.4.1",
     val bootCustom: Boolean = false,
+    val wifiErr: String = "",
+    val heap: Int = 0,
 ) {
     companion object {
         fun parse(s: String): GaugeInfo? = runCatching {
@@ -79,6 +81,8 @@ data class GaugeInfo(
                 pass = w.optString("pass"),
                 ip = w.optString("ip", "192.168.4.1"),
                 bootCustom = o.optBoolean("boot_custom"),
+                wifiErr = w.optString("err"),
+                heap = o.optInt("heap"),
             )
         }.getOrNull()
     }
