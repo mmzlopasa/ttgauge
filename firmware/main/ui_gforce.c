@@ -48,10 +48,24 @@ static volatile bool s_acc_ok;
 #include "freertos/idf_additions.h"
 #include "esp_heap_caps.h"
 
+static volatile bool s_imu_pause;
+
+/* Za gasenje: nit vise ne cita senzor, a senzor dobiva postavke za budjenje pokretom. */
+qmi8658_dev_t *ui_gforce_imu_take(void)
+{
+    s_imu_pause = true;
+    vTaskDelay(pdMS_TO_TICKS(UPDATE_MS * 2 + 20));
+    return s_imu_ok ? &s_imu : NULL;
+}
+
 static void imu_task(void *arg)
 {
     (void)arg;
     for (;;) {
+        if (s_imu_pause) {
+            vTaskDelay(pdMS_TO_TICKS(200));
+            continue;
+        }
         qmi8658_data_t d;
         if (qmi8658_read_sensor_data(&s_imu, &d) == ESP_OK) {
             s_acc[0] = d.accelX;

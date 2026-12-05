@@ -21,6 +21,9 @@ void ui_start(void);
 /* Stvara ekran s analognim satom i vraca ga (jos nije prikazan). */
 /* Animacija paljenja na boot ekranu; custom_img = boot slika s mobitela ili NULL */
 void ui_intro_start(lv_obj_t *scr, const void *custom_img);
+void ui_outro_start(lv_obj_t *scr);       /* odjava prije gasenja (~3.2 s) */
+#define UI_OUTRO_MS 3400
+void ui_ghost_save_now(void);
 
 lv_obj_t *ui_clock_create(void);
 lv_obj_t *ui_ghost_create(void);   /* maskota GHOST */

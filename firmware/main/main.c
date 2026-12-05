@@ -20,6 +20,7 @@
 #include "ble.h"
 #include "gps.h"
 #include "obd.h"
+#include "power.h"
 #include "ui_theme.h"
 #include "esp_spiffs.h"
 #include "esp_heap_caps.h"
@@ -152,6 +153,8 @@ void app_main(void)
     }
 
     settings_load();
+    /* probudjen pokretom u parkiranom autu? ako kontakt nije upaljen, odmah natrag na spavanje */
+    power_boot_check();
     theme_load();
     g_vdata.demo = g_settings.demo;
 
@@ -179,6 +182,9 @@ void app_main(void)
     gps_start();
     obd_start();  /* CAN preko OBD-a: kad auto odgovori, pravi podaci zamijene demo */  /* I2C je spreman; GPS ujedno ispravlja sat */
     ui_start();   /* sam zakljucava LVGL */
+    bsp_display_lock(-1);
+    power_start();   /* auto ugasen -> odjava -> san */
+    bsp_display_unlock();
 
     if (!data_ok) {
         xTaskCreate(data_format_task, "data_fmt", 4096, NULL, 1, NULL);

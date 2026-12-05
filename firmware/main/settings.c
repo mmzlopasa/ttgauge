@@ -20,6 +20,8 @@ static void defaults(void)
     }
     g_settings.order_n = UI_PAGE_COUNT;
     g_settings.demo = true;
+    g_settings.auto_off = true;
+    g_settings.off_delay_s = 30;
     g_settings.shift_rpm = 6200;
     g_settings.shift_cold = 4500;
     g_settings.cold_oil = 70;
@@ -80,6 +82,17 @@ void settings_load(void)
         g_settings.cold_oil = co;
     }
     uint8_t v;
+    int16_t i16;
+    if (nvs_get_i16(h, "rot", &i16) == ESP_OK && i16 >= -300 && i16 <= 300) {
+        g_settings.rot_x10 = i16;
+    }
+    uint8_t ao;
+    if (nvs_get_u8(h, "ao", &ao) == ESP_OK) {
+        g_settings.auto_off = ao != 0;
+    }
+    if (nvs_get_u8(h, "aod", &ao) == ESP_OK && ao >= 10 && ao <= 250) {
+        g_settings.off_delay_s = ao;
+    }
     if (nvs_get_u8(h, "demo", &v) == ESP_OK) {
         g_settings.demo = v != 0;
     }
@@ -99,6 +112,9 @@ void settings_save(void)
     nvs_set_u16(h, "sh", g_settings.shift_rpm);
     nvs_set_u16(h, "shc", g_settings.shift_cold);
     nvs_set_u8(h, "co", g_settings.cold_oil);
+    nvs_set_i16(h, "rot", g_settings.rot_x10);
+    nvs_set_u8(h, "ao", g_settings.auto_off ? 1 : 0);
+    nvs_set_u8(h, "aod", g_settings.off_delay_s);
     nvs_commit(h);
     nvs_close(h);
 }

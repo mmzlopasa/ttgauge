@@ -12,6 +12,9 @@ typedef struct {
     uint16_t shift_rpm;             /* SHIFT svjetlo (toplo) */
     uint16_t shift_cold;            /* SHIFT svjetlo dok je ulje hladno */
     uint8_t cold_oil;               /* ispod ove temperature ulja motor je "hladan" */
+    int16_t rot_x10;                /* softverska rotacija slike, desetinke stupnja (-300..300) */
+    bool auto_off;                  /* ugasi se kad auto ugasi kontakt (stalno napajanje) */
+    uint8_t off_delay_s;            /* koliko sekundi nakon gasenja auta */
 } settings_t;
 
 extern settings_t g_settings;

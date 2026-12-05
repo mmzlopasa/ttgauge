@@ -34,6 +34,7 @@
 #include "gps.h"
 #include "esp_timer.h"
 #include "obd.h"
+#include "disp.h"
 
 #include <sys/time.h>
 #include <time.h>
@@ -160,6 +161,9 @@ static char *config_json(void)
     cJSON_AddNumberToObject(o, "shift", g_settings.shift_rpm);
     cJSON_AddNumberToObject(o, "shift_cold", g_settings.shift_cold);
     cJSON_AddNumberToObject(o, "cold_oil", g_settings.cold_oil);
+    cJSON_AddNumberToObject(o, "rot", g_settings.rot_x10);
+    cJSON_AddBoolToObject(o, "auto_off", g_settings.auto_off);
+    cJSON_AddNumberToObject(o, "off_delay", g_settings.off_delay_s);
     cJSON *th = cJSON_AddObjectToObject(o, "theme");
     cJSON_AddNumberToObject(th, "accent", g_theme.accent);
     cJSON_AddNumberToObject(th, "light", g_theme.light);
@@ -284,6 +288,24 @@ static void config_apply(const char *json)
     }
     if (cJSON_IsNumber(co) && co->valueint >= 20 && co->valueint <= 120) {
         g_settings.cold_oil = (uint8_t)co->valueint;
+        save = true;
+    }
+    const cJSON *rot = cJSON_GetObjectItem(o, "rot");
+    if (cJSON_IsNumber(rot) && rot->valueint >= -300 && rot->valueint <= 300) {
+        g_settings.rot_x10 = (int16_t)rot->valueint;
+        bsp_display_lock(-1);
+        disp_set_rotation(g_settings.rot_x10);
+        bsp_display_unlock();
+        save = true;
+    }
+    const cJSON *ao = cJSON_GetObjectItem(o, "auto_off");
+    if (cJSON_IsBool(ao)) {
+        g_settings.auto_off = cJSON_IsTrue(ao);
+        save = true;
+    }
+    const cJSON *aod = cJSON_GetObjectItem(o, "off_delay");
+    if (cJSON_IsNumber(aod) && aod->valueint >= 10 && aod->valueint <= 250) {
+        g_settings.off_delay_s = (uint8_t)aod->valueint;
         save = true;
     }
     /* izgled: sprema se i zaslon se ponovno pokrene da se svi ekrani iscrtaju u novim bojama */
@@ -723,6 +745,11 @@ static void worker_task(void *param)
             }
         }
     }
+}
+
+bool ble_connected(void)
+{
+    return s_conn != BLE_HS_CONN_HANDLE_NONE;
 }
 
 void ble_start(void)

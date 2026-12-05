@@ -278,6 +278,12 @@ static void load(void)
     s_saved_pts = s_points;
 }
 
+static void save(void);
+void ui_ghost_save_now(void)
+{
+    save();
+}
+
 static void save(void)
 {
     nvs_handle_t h;

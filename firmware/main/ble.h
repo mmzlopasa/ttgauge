@@ -8,4 +8,7 @@
  *   7a1f0005 INFO   (read)          JSON: verzija, nazivi ekrana, WiFi podaci
  * Opis paketa je u docs/PROTOCOL.md u repou. */
 
+#include <stdbool.h>
+
 void ble_start(void);
+bool ble_connected(void);   /* mobitel je spojen */

@@ -12,3 +12,9 @@ lv_display_t *disp_start(void);
 
 /* Svjetlina 0-100 %. Pozivati iz LVGL konteksta (pod lockom). */
 esp_err_t disp_brightness_set(int percent);
+
+/* Softverska rotacija slike i dodira (desetinke stupnja, 0 = iskljuceno). Pod lockom. */
+void disp_set_rotation(int rot_x10);
+
+/* Ugasi zaslon (svjetlina 0, display off, sleep) prije dubokog sna. */
+esp_err_t disp_power_off(void);
