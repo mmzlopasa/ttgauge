@@ -46,6 +46,7 @@ class GaugeBle(private val context: Context) {
         val SCREEN: UUID = uuid(0x0006)
         val XFER: UUID = uuid(0x0007)
         val STATS: UUID = uuid(0x0008)
+        val DTC: UUID = uuid(0x0009)
         val CCCD: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
     }
 

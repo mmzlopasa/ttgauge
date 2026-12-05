@@ -324,6 +324,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun refreshInfo() = viewModelScope.launch { refresh() }
+
+    val dtc = MutableStateFlow<DtcState?>(null)
+
+    fun readDtc() = viewModelScope.launch {
+        job.value = WorkState("Fault codes", "Reading from the car...", null)
+        ble.command("dtc:read")
+        delay(2500)
+        dtc.value = ble.readString(GaugeBle.DTC)?.let { DtcState.parse(it) }
+        job.value = if (dtc.value == null) WorkState("Fault codes", "The gauge did not answer", error = true) else null
+    }
+
+    fun clearDtc() = viewModelScope.launch {
+        job.value = WorkState("Fault codes", "Clearing fault codes...", null)
+        ble.command("dtc:clear")
+        delay(3500)
+        dtc.value = ble.readString(GaugeBle.DTC)?.let { DtcState.parse(it) }
+        job.value = WorkState("Fault codes", "Done. Codes that come back are still active.", done = true)
+    }
     fun showPage(id: Int) = viewModelScope.launch { ble.command("page:$id") }
     fun resetBest() = viewModelScope.launch { ble.command("best:reset") }
     fun reboot() = viewModelScope.launch { ble.command("reboot") }

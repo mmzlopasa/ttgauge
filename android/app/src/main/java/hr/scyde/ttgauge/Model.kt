@@ -110,6 +110,9 @@ data class GaugeInfo(
     val gpsPresent: Boolean = false,
     val gpsFix: Boolean = false,
     val gpsDiag: String = "",
+    val obdOn: Boolean = false,
+    val obdStatus: String = "",
+    val oilFromCoolant: Boolean = false,
 ) {
     companion object {
         fun parse(s: String): GaugeInfo? = runCatching {
@@ -130,6 +133,9 @@ data class GaugeInfo(
                 gpsPresent = o.optJSONObject("gps")?.optBoolean("present") ?: false,
                 gpsFix = o.optJSONObject("gps")?.optBoolean("fix") ?: false,
                 gpsDiag = o.optJSONObject("gps")?.optString("diag") ?: "",
+                obdOn = o.optJSONObject("obd")?.optBoolean("on") ?: false,
+                obdStatus = o.optJSONObject("obd")?.optString("st") ?: "",
+                oilFromCoolant = o.optJSONObject("obd")?.optBoolean("oilw") ?: false,
             )
         }.getOrNull()
     }
@@ -243,3 +249,44 @@ val DEFAULT_PAGE_NAMES = listOf("Clock", "Engine", "Temps", "Intake", "Live data
 val PAGE_LABELS_HR = listOf(
     "Clock", "Engine (RPM)", "Oil & water", "Intake", "Live data", "Fueling", "Knock", "0-100 km/h", "G-force", "Ghost (mascot)", "GPS", "Map", "Dyno", "Top pulls", "Exhaust (catalyst)",
 )
+
+
+data class Dtc(val code: String, val pending: Boolean)
+
+data class DtcState(val connected: Boolean, val valid: Boolean, val ageS: Int, val list: List<Dtc>) {
+    companion object {
+        fun parse(txt: String): DtcState? = runCatching {
+            val o = org.json.JSONObject(txt)
+            val a = o.optJSONArray("list")
+            val l = (0 until (a?.length() ?: 0)).map { i ->
+                val e = a!!.getJSONObject(i)
+                Dtc(e.optString("c"), e.optInt("p") == 1)
+            }
+            DtcState(o.optBoolean("ok"), o.optBoolean("valid"), o.optInt("age", -1), l)
+        }.getOrNull()
+    }
+}
+
+/** Kratki opis najcescih kodova (genericki OBD-II). */
+fun dtcHint(code: String): String = when {
+    code.matches(Regex("P030[1-6]")) -> "Misfire, cylinder ${code.last()}"
+    code == "P0300" -> "Random misfire"
+    code == "P0171" -> "Running lean, bank 1"
+    code == "P0174" -> "Running lean, bank 2"
+    code == "P0172" -> "Running rich, bank 1"
+    code == "P0175" -> "Running rich, bank 2"
+    code == "P0420" -> "Catalyst efficiency low, bank 1"
+    code == "P0430" -> "Catalyst efficiency low, bank 2"
+    code.startsWith("P010") -> "Air mass (MAF) sensor"
+    code.startsWith("P011") -> "Intake air temperature sensor"
+    code.startsWith("P012") || code.startsWith("P022") -> "Throttle / pedal position"
+    code.startsWith("P013") || code.startsWith("P014") || code.startsWith("P015") || code.startsWith("P016") -> "Oxygen (lambda) sensor"
+    code.startsWith("P032") || code.startsWith("P033") -> "Knock / crank sensor"
+    code.startsWith("P034") || code.startsWith("P001") -> "Camshaft position / timing"
+    code.startsWith("P044") || code.startsWith("P045") -> "EVAP system"
+    code.startsWith("P050") -> "Idle control"
+    code.startsWith("P056") -> "System voltage"
+    code.startsWith("P07") -> "Transmission"
+    code.startsWith("U") -> "Network / module communication"
+    else -> ""
+}

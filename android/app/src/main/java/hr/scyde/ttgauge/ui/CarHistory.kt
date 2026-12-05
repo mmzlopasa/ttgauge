@@ -19,7 +19,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -34,6 +36,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -44,6 +47,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import hr.scyde.ttgauge.MainViewModel
+import hr.scyde.ttgauge.dtcHint
 import kotlin.math.roundToInt
 
 /* ---------------- Auto ---------------- */
@@ -62,6 +66,8 @@ fun CarTab(vm: MainViewModel) {
             SectionTitle("Audi TT 8J  3.2 V6 (BUB)")
             Text("Redline 6500 rpm, scale ends at 7000 rpm.", color = Sub, fontSize = 13.sp)
         }
+        Spacer(Modifier.height(14.dp))
+        ObdCard(vm)
         Spacer(Modifier.height(14.dp))
         Card {
             SectionTitle("Shift light")
@@ -252,5 +258,68 @@ private fun LapCard(vm: MainViewModel) {
                 }
             }
         }
+    }
+}
+
+
+@Composable
+private fun ObdCard(vm: MainViewModel) {
+    val info by vm.info.collectAsState()
+    val dtc by vm.dtc.collectAsState()
+    var confirm by remember { mutableStateOf(false) }
+    Card {
+        SectionTitle("Car connection (OBD)")
+        val on = info?.obdOn == true
+        Text(
+            if (on) "Connected - live data from the car" else "Not connected",
+            color = if (on) Color(0xFF2FD66B) else Sub, fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
+        )
+        info?.obdStatus?.takeIf { it.isNotBlank() }?.let { Text("Status: $it", color = Sub, fontSize = 12.sp) }
+        if (on && info?.oilFromCoolant == true) {
+            Text("This car does not send oil temperature over OBD, coolant temperature is used instead.", color = Sub, fontSize = 12.sp)
+        }
+        if (!on) {
+            Text(
+                "Turn the ignition on. Wiring: module TX to GPIO16, RX to GPIO17, 3.3V, GND; CANH to OBD pin 6, " +
+                    "CANL to pin 14. Remove the 120R jumper on the module.",
+                color = Sub, fontSize = 12.sp,
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+        SectionTitle("Fault codes")
+        val d = dtc
+        when {
+            d == null -> Text("Tap Read to get fault codes from the engine.", color = Sub, fontSize = 13.sp)
+            !d.valid -> Text("Not read yet - the car is not connected.", color = Sub, fontSize = 13.sp)
+            d.list.isEmpty() -> Text("No fault codes", color = Color(0xFF2FD66B), fontSize = 15.sp)
+            else -> d.list.forEach { c ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(c.code, color = if (c.pending) Color(0xFFFFB020) else Red, fontSize = 16.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.width(78.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(dtcHint(c.code).ifEmpty { "See workshop manual" }, color = TextC, fontSize = 13.sp)
+                        if (c.pending) Text("pending", color = Color(0xFFFFB020), fontSize = 11.sp)
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Button(onClick = { vm.readDtc() }, colors = ButtonDefaults.buttonColors(containerColor = Blue), modifier = Modifier.weight(1f)) {
+                Text("Read")
+            }
+            OutlinedButton(onClick = { confirm = true }, enabled = d?.list?.isNotEmpty() == true, modifier = Modifier.weight(1f)) {
+                Text("Clear", color = TextC)
+            }
+        }
+    }
+    if (confirm) {
+        AlertDialog(
+            onDismissRequest = { confirm = false },
+            title = { Text("Clear fault codes?") },
+            text = { Text("This clears stored codes and the check engine light in the engine ECU. Do it only with the engine off and ignition on.") },
+            confirmButton = { TextButton(onClick = { confirm = false; vm.clearDtc() }) { Text("Clear") } },
+            dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } },
+        )
     }
 }
