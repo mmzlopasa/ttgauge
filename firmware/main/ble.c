@@ -301,7 +301,7 @@ static void config_apply(const char *json)
     if (cJSON_IsNumber(rot) && rot->valueint >= -300 && rot->valueint <= 300) {
         g_settings.rot_x10 = (int16_t)rot->valueint;
         bsp_display_lock(-1);
-        disp_set_rotation(g_settings.rot_x10);
+        disp_set_rotation(ROT_ACTUAL_X10());
         bsp_display_unlock();
         save = true;
     }

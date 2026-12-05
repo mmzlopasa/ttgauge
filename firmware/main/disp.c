@@ -359,7 +359,7 @@ lv_display_t *disp_start(void)
     }
     {
         extern settings_t g_settings;
-        disp_set_rotation(g_settings.rot_x10);
+        disp_set_rotation(ROT_ACTUAL_X10());
     }
 
     esp_lcd_touch_handle_t tp = NULL;
