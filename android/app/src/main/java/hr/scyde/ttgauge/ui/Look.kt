@@ -28,6 +28,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
@@ -321,6 +322,8 @@ fun LookTab(vm: MainViewModel) {
         Spacer(Modifier.height(10.dp))
         Text("The look applies to every screen on the gauge. Tap a part of the dial to change its colour.", color = TextC, fontSize = 15.sp)
         Spacer(Modifier.height(14.dp))
+        RotationCard(vm)
+        Spacer(Modifier.height(14.dp))
 
         Text("Themes", color = TextC, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(8.dp))
@@ -408,5 +411,39 @@ fun LookTab(vm: MainViewModel) {
 
     picking?.let { (title, set) ->
         ColorPickerDialog(title, startColor, { set(it); picking = null; part = null }, { picking = null; part = null })
+    }
+}
+
+
+@Composable
+private fun RotationCard(vm: MainViewModel) {
+    val cfg by vm.config.collectAsState()
+    var rot by remember(cfg?.rotX10) { mutableFloatStateOf((cfg?.rotX10 ?: 0) / 10f) }
+    fun send(v: Float) = vm.setRotation((v * 10).roundToInt())
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Color(0xFF0E1320))
+            .border(1.dp, Edge, RoundedCornerShape(18.dp)).padding(16.dp),
+    ) {
+        Text("SCREEN ROTATION", color = Sub, fontSize = 12.sp, letterSpacing = 1.5.sp)
+        Text(
+            "If the gauge sits a little crooked in the vent, turn the picture here. Touch follows the rotation.",
+            color = Sub, fontSize = 12.sp,
+        )
+        Spacer(Modifier.height(6.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedButton(onClick = { rot = (rot - 0.5f).coerceAtLeast(-20f); send(rot) }) { Text("-", color = TextC) }
+            Text(
+                String.format(java.util.Locale.US, "%+.1f\u00B0", rot), color = TextC, fontSize = 20.sp,
+                fontWeight = FontWeight.SemiBold, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                modifier = Modifier.weight(1f),
+            )
+            OutlinedButton(onClick = { rot = (rot + 0.5f).coerceAtMost(20f); send(rot) }) { Text("+", color = TextC) }
+        }
+        Slider(
+            rot, { rot = (it * 2).roundToInt() / 2f }, valueRange = -20f..20f, steps = 79,
+            onValueChangeFinished = { send(rot) },
+            colors = SliderDefaults.colors(thumbColor = Blue, activeTrackColor = Blue),
+        )
+        TextButton(onClick = { rot = 0f; send(0f) }) { Text("Reset to 0\u00B0", color = BlueLight) }
     }
 }

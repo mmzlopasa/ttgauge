@@ -69,6 +69,8 @@ fun CarTab(vm: MainViewModel) {
         Spacer(Modifier.height(14.dp))
         ObdCard(vm)
         Spacer(Modifier.height(14.dp))
+        PowerCard(vm)
+        Spacer(Modifier.height(14.dp))
         Card {
             SectionTitle("Shift light")
             Text("Warm oil: ${(warm / 100).roundToInt() * 100} rpm", color = TextC)
@@ -321,5 +323,41 @@ private fun ObdCard(vm: MainViewModel) {
             confirmButton = { TextButton(onClick = { confirm = false; vm.clearDtc() }) { Text("Clear") } },
             dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } },
         )
+    }
+}
+
+
+@Composable
+private fun PowerCard(vm: MainViewModel) {
+    val cfg by vm.config.collectAsState()
+    var on by remember(cfg?.autoOff) { mutableStateOf(cfg?.autoOff ?: true) }
+    var delayS by remember(cfg?.offDelay) { mutableFloatStateOf((cfg?.offDelay ?: 30).toFloat()) }
+    Card {
+        SectionTitle("Power")
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Turn off with the car", color = TextC, fontSize = 16.sp)
+                Text("For permanent 12V wiring", color = Sub, fontSize = 12.sp)
+            }
+            Switch(
+                on, { on = it; vm.setAutoOff(it, delayS.roundToInt()) },
+                colors = SwitchDefaults.colors(checkedTrackColor = Blue),
+            )
+        }
+        if (on) {
+            Spacer(Modifier.height(6.dp))
+            Text("Goodbye after ${delayS.roundToInt()} s with the ignition off", color = TextC, fontSize = 14.sp)
+            Slider(
+                delayS, { delayS = it }, valueRange = 10f..240f, steps = 22,
+                onValueChangeFinished = { vm.setAutoOff(on, delayS.roundToInt()) },
+                colors = SliderDefaults.colors(thumbColor = Blue, activeTrackColor = Blue),
+            )
+            Text(
+                "When the engine ECU stops answering, the gauge shows GOODBYE and goes to deep sleep. " +
+                    "It wakes when the car moves (door, sitting in, engine start), checks the ignition and starts with the " +
+                    "welcome animation. While the phone is connected it waits 4x longer. On USB at a desk it never turns off.",
+                color = Sub, fontSize = 12.sp,
+            )
+        }
     }
 }

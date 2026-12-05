@@ -281,6 +281,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun setBrightness(day: Int, night: Int) = writeConfigPart("{\"day\":$day,\"night\":$night}")
     fun setDemo(on: Boolean) = writeConfigPart("{\"demo\":$on}")
     fun saveOrder(order: List<Int>) = writeConfigPart("{\"order\":[${order.joinToString(",")}]}")
+    /** Rotacija slike na zaslonu (desetinke stupnja) - odmah vidljivo. */
+    fun setRotation(x10: Int) = writeConfigPart("{\"rot\":$x10}")
+
+    fun setAutoOff(on: Boolean, delayS: Int) = writeConfigPart("{\"auto_off\":$on,\"off_delay\":$delayS}")
+
     fun setShift(warm: Int, cold: Int, coldOil: Int) =
         writeConfigPart("{\"shift\":$warm,\"shift_cold\":$cold,\"cold_oil\":$coldOil}")
 

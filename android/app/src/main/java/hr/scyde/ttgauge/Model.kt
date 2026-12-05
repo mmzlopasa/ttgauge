@@ -195,6 +195,9 @@ data class GaugeConfig(
     val shiftCold: Int = 4500,
     val coldOil: Int = 70,
     val theme: GaugeTheme = GaugeTheme(),
+    val rotX10: Int = 0,
+    val autoOff: Boolean = true,
+    val offDelay: Int = 30,
 ) {
     companion object {
         fun parse(s: String): GaugeConfig? = runCatching {
@@ -209,6 +212,9 @@ data class GaugeConfig(
                 shiftCold = o.optInt("shift_cold", 4500),
                 coldOil = o.optInt("cold_oil", 70),
                 theme = GaugeTheme.parse(o.optJSONObject("theme")),
+                rotX10 = o.optInt("rot", 0),
+                autoOff = o.optBoolean("auto_off", true),
+                offDelay = o.optInt("off_delay", 30),
             )
         }.getOrNull()
     }
