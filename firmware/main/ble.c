@@ -32,6 +32,8 @@
 #include "xfer.h"
 #include "pulls.h"
 #include "gps.h"
+#include "esp_timer.h"
+#include "obd.h"
 
 #include <sys/time.h>
 #include <time.h>
@@ -53,8 +55,9 @@ static const ble_uuid128_t s_info_uuid = TT_UUID(0x0005);
 static const ble_uuid128_t s_scr_uuid = TT_UUID(0x0006);
 static const ble_uuid128_t s_xfer_uuid = TT_UUID(0x0007);
 static const ble_uuid128_t s_stats_uuid = TT_UUID(0x0008);
+static const ble_uuid128_t s_dtc_uuid = TT_UUID(0x0009);
 
-enum { CHR_LIVE = 1, CHR_CFG, CHR_CMD, CHR_INFO, CHR_SCR, CHR_XFER, CHR_STATS };
+enum { CHR_LIVE = 1, CHR_CFG, CHR_CMD, CHR_INFO, CHR_SCR, CHR_XFER, CHR_STATS, CHR_DTC };
 
 enum { CMD_NONE = 0, CMD_WIFI_ON, CMD_WIFI_OFF, CMD_PAGE, CMD_BEST_RESET, CMD_REBOOT };
 
@@ -233,6 +236,11 @@ static char *info_json(void)
     cJSON_AddBoolToObject(g, "present", g_gps.present);
     cJSON_AddBoolToObject(g, "fix", g_gps.fix);
     cJSON_AddStringToObject(g, "diag", g_gps_diag);
+    cJSON *ob = cJSON_AddObjectToObject(o, "obd");
+    cJSON_AddBoolToObject(ob, "on", g_obd.connected);
+    cJSON_AddStringToObject(ob, "st", g_obd.status);
+    cJSON_AddBoolToObject(ob, "oilw", g_obd.oil_from_coolant);
+    cJSON_AddNumberToObject(ob, "dtc", g_obd.dtc_valid ? g_obd.dtc_n : -1);
     cJSON_AddNumberToObject(o, "heap", (double)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
     cJSON_AddBoolToObject(o, "boot_custom", access("/data/boot.png", F_OK) == 0);
     cJSON *cus = cJSON_AddArrayToObject(o, "custom");
@@ -303,7 +311,7 @@ static void config_apply(const char *json)
     }
     if (cJSON_IsBool(demo)) {
         g_settings.demo = cJSON_IsTrue(demo);
-        g_vdata.demo = g_settings.demo;
+        g_vdata.demo = g_settings.demo && !g_obd.connected;
         save = true;
     }
     uint8_t ids[UI_ID_MAX];
@@ -380,6 +388,14 @@ static void screen_op(const char *json)
 
 static void cmd_parse(const char *s)
 {
+    if (strcmp(s, "dtc:read") == 0) {
+        obd_dtc_read();
+        return;
+    }
+    if (strcmp(s, "dtc:clear") == 0) {
+        obd_dtc_clear();
+        return;
+    }
     if (strcmp(s, "pulls:reset") == 0) {
         pulls_reset();
         return;
@@ -420,6 +436,25 @@ static int append_str(struct os_mbuf *om, char *s)
     return rc == 0 ? 0 : BLE_ATT_ERR_INSUFFICIENT_RES;
 }
 
+/* greske iz auta: {"ok":true,"valid":true,"age":12,"list":[{"c":"P0301","p":0}]} */
+static char *dtc_json(void)
+{
+    cJSON *o = cJSON_CreateObject();
+    cJSON_AddBoolToObject(o, "ok", g_obd.connected);
+    cJSON_AddBoolToObject(o, "valid", g_obd.dtc_valid);
+    cJSON_AddNumberToObject(o, "age", g_obd.dtc_valid ? (esp_timer_get_time() / 1000 - g_obd.dtc_read_ms) / 1000 : -1);
+    cJSON *l = cJSON_AddArrayToObject(o, "list");
+    for (int i = 0; i < g_obd.dtc_n; i++) {
+        cJSON *e = cJSON_CreateObject();
+        cJSON_AddStringToObject(e, "c", g_obd.dtc[i].code);
+        cJSON_AddNumberToObject(e, "p", g_obd.dtc[i].pending ? 1 : 0);
+        cJSON_AddItemToArray(l, e);
+    }
+    char *s = cJSON_PrintUnformatted(o);
+    cJSON_Delete(o);
+    return s;
+}
+
 static int chr_access(uint16_t conn_handle, uint16_t attr_handle, struct ble_gatt_access_ctxt *ctxt, void *arg)
 {
     (void)conn_handle;
@@ -448,6 +483,8 @@ static int chr_access(uint16_t conn_handle, uint16_t attr_handle, struct ble_gat
             return append_str(ctxt->om, xfer_status_json());
         case CHR_STATS:
             return append_str(ctxt->om, stats_json());
+        case CHR_DTC:
+            return append_str(ctxt->om, dtc_json());
         default:
             return BLE_ATT_ERR_READ_NOT_PERMITTED;
         }
@@ -527,6 +564,12 @@ static const struct ble_gatt_svc_def s_svcs[] = {
                 .uuid = &s_stats_uuid.u,
                 .access_cb = chr_access,
                 .arg = (void *)CHR_STATS,
+                .flags = BLE_GATT_CHR_F_READ,
+            },
+            {
+                .uuid = &s_dtc_uuid.u,
+                .access_cb = chr_access,
+                .arg = (void *)CHR_DTC,
                 .flags = BLE_GATT_CHR_F_READ,
             },
             {0},

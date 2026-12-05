@@ -19,6 +19,7 @@
 #include "vdata.h"
 #include "ble.h"
 #include "gps.h"
+#include "obd.h"
 #include "ui_theme.h"
 #include "esp_spiffs.h"
 #include "esp_heap_caps.h"
@@ -175,7 +176,8 @@ void app_main(void)
     }
 
     time_init();
-    gps_start();  /* I2C je spreman; GPS ujedno ispravlja sat */
+    gps_start();
+    obd_start();  /* CAN preko OBD-a: kad auto odgovori, pravi podaci zamijene demo */  /* I2C je spreman; GPS ujedno ispravlja sat */
     ui_start();   /* sam zakljucava LVGL */
 
     if (!data_ok) {

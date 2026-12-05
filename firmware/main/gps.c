@@ -31,9 +31,9 @@ volatile gps_t g_gps;
 char g_gps_diag[48] = "starting";
 
 /* LC76G je na -G plocici na I2C (GPIO14/15); UART (GPIO17/18) ovisi o
- * ugradjenim otpornicima R15/R16 pa se slusa i on: sto prvo progovori. */
+ * ugradjenim otpornicima R15/R16 pa se slusa i on: sto prvo progovori.
+ * GPIO17 je zauzet za CAN (RX), pa GPS UART samo slusa (GPIO18). */
 #define GPS_UART      UART_NUM_1
-#define GPS_UART_TX   17
 #define GPS_UART_RX   18
 
 static i2c_master_dev_handle_t s_w, s_r;
@@ -261,7 +261,7 @@ static void uart_try_start(void)
     };
     s_uart_ok = uart_driver_install(GPS_UART, 512, 0, 0, NULL, 0) == ESP_OK
                 && uart_param_config(GPS_UART, &uc) == ESP_OK
-                && uart_set_pin(GPS_UART, GPS_UART_TX, GPS_UART_RX, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE) == ESP_OK;
+                && uart_set_pin(GPS_UART, UART_PIN_NO_CHANGE, GPS_UART_RX, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE) == ESP_OK;
     if (!s_uart_ok) {
         ESP_LOGW(TAG, "GPS UART nije pokrenut");
     }
