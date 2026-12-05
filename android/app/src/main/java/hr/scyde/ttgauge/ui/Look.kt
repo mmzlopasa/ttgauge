@@ -444,6 +444,21 @@ private fun RotationCard(vm: MainViewModel) {
             onValueChangeFinished = { send(rot) },
             colors = SliderDefaults.colors(thumbColor = Blue, activeTrackColor = Blue),
         )
-        TextButton(onClick = { rot = 0f; send(0f) }) { Text("Reset to 0\u00B0", color = BlueLight) }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = { rot = 0f; send(0f) }) { Text("Reset to 0\u00B0", color = BlueLight) }
+            Spacer(Modifier.weight(1f))
+            TextButton(onClick = { vm.refreshInfo() }) { Text("Check", color = BlueLight) }
+        }
+        val info by vm.info.collectAsState()
+        val i = info
+        val st = when (i?.rotState) {
+            null -> "gauge not connected"
+            -9 -> "gauge firmware ${i.fw} is too old - update the gauge"
+            -2 -> "display hook failed"
+            -1 -> "not enough memory"
+            0 -> "off"
+            else -> "active, ${i.rotFrames} frames"
+        }
+        Text("Gauge ${i?.fw ?: "?"}: rotation $st (draws ${i?.rotCalls ?: 0})", color = Sub, fontSize = 11.sp)
     }
 }

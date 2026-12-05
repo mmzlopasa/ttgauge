@@ -133,6 +133,9 @@ static lv_area_t s_dirty;
 static bool s_dirty_any;
 static lv_display_t *s_disp;
 static lv_indev_read_cb_t s_touch_orig;
+/* dijagnostika za aplikaciju */
+volatile uint32_t g_rot_calls, g_rot_frames;
+volatile int g_rot_state;   /* 0 iskljuceno, 1 radi, -1 nema memorije, -2 hook nije prijavljen */
 
 static inline void wait_tx_done(void)
 {
@@ -162,6 +165,7 @@ static esp_err_t rot_draw(lv_display_t *disp, esp_lcd_panel_handle_t panel, int 
                           int y_end, const void *color_map, void *ctx)
 {
     (void)ctx;
+    g_rot_calls++;
     if (!s_rot_on || !s_shadow) {
         return esp_lcd_panel_draw_bitmap(panel, x_start, y_start, x_end, y_end, color_map);
     }
@@ -183,6 +187,7 @@ static esp_err_t rot_draw(lv_display_t *disp, esp_lcd_panel_handle_t panel, int 
         return ESP_ERR_NOT_ALLOWED;   /* adapter odmah oslobadja medjuspremnik */
     }
 
+    g_rot_frames++;
     /* 2) zakrenuti okvir promijenjenog dijela */
     const float cs = s_cos16 / 65536.0f, sn = s_sin16 / 65536.0f;
     float minx = 1e9f, miny = 1e9f, maxx = -1e9f, maxy = -1e9f;
@@ -266,6 +271,7 @@ void disp_set_rotation(int rot_x10)
         s_shadow = heap_caps_calloc(RW * RW, 2, MALLOC_CAP_SPIRAM);
         if (!s_shadow) {
             ESP_LOGW(TAG, "nema memorije za rotaciju");
+            g_rot_state = -1;
             return;
         }
     }
@@ -273,6 +279,9 @@ void disp_set_rotation(int rot_x10)
     s_sin16 = (int32_t)lroundf(sinf(r) * 65536.0f);
     s_rot_on = rot_x10 != 0;
     s_dirty_any = false;
+    if (g_rot_state != -2) {
+        g_rot_state = s_rot_on ? 1 : 0;
+    }
     if (s_disp) {
         lv_obj_invalidate(lv_display_get_screen_active(s_disp));
         lv_obj_invalidate(lv_display_get_layer_top(s_disp));
@@ -344,7 +353,10 @@ lv_display_t *disp_start(void)
     lv_display_add_event_cb(disp, rounder_cb, LV_EVENT_INVALIDATE_AREA, NULL);
     s_disp = disp;
     static const esp_lv_adapter_draw_bitmap_callbacks_t rcb = { .custom_draw_bitmap = rot_draw };
-    esp_lv_adapter_set_draw_bitmap_callbacks(disp, &rcb, NULL);
+    if (esp_lv_adapter_set_draw_bitmap_callbacks(disp, &rcb, NULL) != ESP_OK) {
+        ESP_LOGE(TAG, "rotacija: hook nije prijavljen");
+        g_rot_state = -2;
+    }
     {
         extern settings_t g_settings;
         disp_set_rotation(g_settings.rot_x10);

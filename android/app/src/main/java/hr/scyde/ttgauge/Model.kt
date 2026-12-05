@@ -113,6 +113,9 @@ data class GaugeInfo(
     val obdOn: Boolean = false,
     val obdStatus: String = "",
     val oilFromCoolant: Boolean = false,
+    val rotState: Int = -9,
+    val rotFrames: Long = 0,
+    val rotCalls: Long = 0,
 ) {
     companion object {
         fun parse(s: String): GaugeInfo? = runCatching {
@@ -136,6 +139,9 @@ data class GaugeInfo(
                 obdOn = o.optJSONObject("obd")?.optBoolean("on") ?: false,
                 obdStatus = o.optJSONObject("obd")?.optString("st") ?: "",
                 oilFromCoolant = o.optJSONObject("obd")?.optBoolean("oilw") ?: false,
+                rotState = o.optJSONObject("rot")?.optInt("st", -9) ?: -9,
+                rotFrames = o.optJSONObject("rot")?.optLong("f") ?: 0,
+                rotCalls = o.optJSONObject("rot")?.optLong("c") ?: 0,
             )
         }.getOrNull()
     }

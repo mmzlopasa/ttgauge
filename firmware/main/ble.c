@@ -240,6 +240,13 @@ static char *info_json(void)
     cJSON_AddBoolToObject(g, "present", g_gps.present);
     cJSON_AddBoolToObject(g, "fix", g_gps.fix);
     cJSON_AddStringToObject(g, "diag", g_gps_diag);
+    extern volatile uint32_t g_rot_calls, g_rot_frames;
+    extern volatile int g_rot_state;
+    cJSON *rt = cJSON_AddObjectToObject(o, "rot");
+    cJSON_AddNumberToObject(rt, "a", g_settings.rot_x10);
+    cJSON_AddNumberToObject(rt, "st", g_rot_state);
+    cJSON_AddNumberToObject(rt, "c", g_rot_calls);
+    cJSON_AddNumberToObject(rt, "f", g_rot_frames);
     cJSON *ob = cJSON_AddObjectToObject(o, "obd");
     cJSON_AddBoolToObject(ob, "on", g_obd.connected);
     cJSON_AddStringToObject(ob, "st", g_obd.status);
