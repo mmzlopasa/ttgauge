@@ -298,9 +298,9 @@ private fun ObdCard(vm: MainViewModel) {
                         Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text("%05d".format(c.code), color = Red, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(70.dp))
                             Column(Modifier.weight(1f)) {
-                                val p = c.pCode
+                                val pc = c.pCode
                                 Text(
-                                    if (p != null) "$p  ${dtcHint(p).ifEmpty { "" }}".trim() else "See VCDS / workshop manual",
+                                    if (pc != null) "$pc  ${dtcHint(pc)}".trim() else "See VCDS / workshop manual",
                                     color = TextC, fontSize = 13.sp,
                                 )
                                 Text("status %02X".format(c.status), color = Sub, fontSize = 11.sp)
@@ -318,68 +318,6 @@ private fun ObdCard(vm: MainViewModel) {
                             Text(dtcHint(c.code).ifEmpty { "See workshop manual" } + if (c.pending) " (pending)" else "",
                                 color = TextC, fontSize = 13.sp, modifier = Modifier.weight(1f))
                         }
-                    }
-                }
-            }
-        }
-        Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Button(
-                onClick = { vm.setLapStartHere() }, enabled = fix,
-                colors = ButtonDefaults.buttonColors(containerColor = Blue), modifier = Modifier.weight(1f),
-            ) { Text("Set start/finish here") }
-            OutlinedButton(onClick = { vm.resetLaps() }, modifier = Modifier.weight(0.6f)) { Text("Reset") }
-        }
-        if (st.laps.isNotEmpty()) {
-            Spacer(Modifier.height(10.dp))
-            st.laps.forEachIndexed { i, t ->
-                Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
-                    Text("Lap ${st.laps.size - i}", color = Sub, modifier = Modifier.weight(1f))
-                    Text(fmtLap(t), color = if (t == st.best) Color(0xFF3CFF6E) else TextC, fontWeight = FontWeight.SemiBold)
-                }
-            }
-        }
-    }
-}
-
-
-@Composable
-private fun ObdCard(vm: MainViewModel) {
-    val info by vm.info.collectAsState()
-    val dtc by vm.dtc.collectAsState()
-    var confirm by remember { mutableStateOf(false) }
-    Card {
-        SectionTitle("Car connection (OBD)")
-        val on = info?.obdOn == true
-        Text(
-            if (on) "Connected - live data from the car" else "Not connected",
-            color = if (on) Color(0xFF2FD66B) else Sub, fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
-        )
-        info?.obdStatus?.takeIf { it.isNotBlank() }?.let { Text("Status: $it", color = Sub, fontSize = 12.sp) }
-        if (on && info?.oilFromCoolant == true) {
-            Text("This car does not send oil temperature over OBD, coolant temperature is used instead.", color = Sub, fontSize = 12.sp)
-        }
-        if (!on) {
-            Text(
-                "Turn the ignition on. Wiring: module TX to GPIO16, RX to GPIO17, 3.3V, GND; CANH to OBD pin 6, " +
-                    "CANL to pin 14. Remove the 120R jumper on the module.",
-                color = Sub, fontSize = 12.sp,
-            )
-        }
-        Spacer(Modifier.height(10.dp))
-        SectionTitle("Fault codes")
-        val d = dtc
-        when {
-            d == null -> Text("Tap Read to get fault codes from the engine.", color = Sub, fontSize = 13.sp)
-            !d.valid -> Text("Not read yet - the car is not connected.", color = Sub, fontSize = 13.sp)
-            d.list.isEmpty() -> Text("No fault codes", color = Color(0xFF2FD66B), fontSize = 15.sp)
-            else -> d.list.forEach { c ->
-                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(c.code, color = if (c.pending) Color(0xFFFFB020) else Red, fontSize = 16.sp, fontWeight = FontWeight.Bold,
-                        modifier = Modifier.width(78.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(dtcHint(c.code).ifEmpty { "See workshop manual" }, color = TextC, fontSize = 13.sp)
-                        if (c.pending) Text("pending", color = Color(0xFFFFB020), fontSize = 11.sp)
                     }
                 }
             }
