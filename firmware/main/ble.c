@@ -472,6 +472,16 @@ static char *dtc_json(void)
     cJSON_AddBoolToObject(o, "ok", g_obd.connected);
     cJSON_AddBoolToObject(o, "valid", g_obd.dtc_valid);
     cJSON_AddNumberToObject(o, "age", g_obd.dtc_valid ? (esp_timer_get_time() / 1000 - g_obd.dtc_read_ms) / 1000 : -1);
+    cJSON_AddBoolToObject(o, "busy", g_obd.dtc_busy);
+    cJSON_AddNumberToObject(o, "mods", g_obd.vag_valid ? g_obd.vag_mods : -1);
+    cJSON *v = cJSON_AddArrayToObject(o, "v");   /* [modul, kod, status] */
+    for (int i = 0; i < g_obd.vag_n; i++) {
+        cJSON *e = cJSON_CreateArray();
+        cJSON_AddItemToArray(e, cJSON_CreateNumber(g_obd.vag[i].mod));
+        cJSON_AddItemToArray(e, cJSON_CreateNumber(g_obd.vag[i].code));
+        cJSON_AddItemToArray(e, cJSON_CreateNumber(g_obd.vag[i].status));
+        cJSON_AddItemToArray(v, e);
+    }
     cJSON *l = cJSON_AddArrayToObject(o, "list");
     for (int i = 0; i < g_obd.dtc_n; i++) {
         cJSON *e = cJSON_CreateObject();

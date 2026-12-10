@@ -28,7 +28,7 @@ static const char *TAG = "gps";
 #define PERIOD_MS  400
 
 volatile gps_t g_gps;
-char g_gps_diag[48] = "starting";
+char g_gps_diag[72] = "starting";
 
 /* LC76G je na -G plocici na I2C (GPIO14/15); UART (GPIO17/18) ovisi o
  * ugradjenim otpornicima R15/R16 pa se slusa i on: sto prvo progovori.
@@ -194,8 +194,15 @@ static void feed(parser_t *p, const uint8_t *d, size_t len)
 
 /* ---------- LC76G I2C (prema Waveshare primjeru) ---------- */
 
+static i2c_master_bus_handle_t s_bus;
+
 static esp_err_t read_chunk(uint8_t *buf, uint32_t *out_len)
 {
+    *out_len = 0;
+    /* probe ne zaglavi na NACK-u: ako modul ne odgovara, ne saljemo upit */
+    if (i2c_master_probe(s_bus, ADDR_W, 50) != ESP_OK) {
+        return ESP_ERR_NOT_FOUND;
+    }
     static const uint8_t q_len[] = {0x08, 0x00, 0x51, 0xAA, 0x04, 0x00, 0x00, 0x00};
     uint8_t lenb[4] = {0};
     esp_err_t e = i2c_master_transmit(s_w, q_len, sizeof(q_len), 300);
@@ -283,6 +290,21 @@ static void uart_poll(uint8_t *buf)
     }
 }
 
+static char s_scan[40];
+
+/* Tko je na I2C sabirnici (za dijagnostiku u aplikaciji) */
+static void bus_scan(void)
+{
+    int n = 0;
+    s_scan[0] = 0;
+    for (uint8_t a = 0x08; a < 0x78; a++) {
+        if (i2c_master_probe(s_bus, a, 20) == ESP_OK && n < (int)sizeof(s_scan) - 4) {
+            n += snprintf(s_scan + n, sizeof(s_scan) - n, "%02x ", a);
+        }
+    }
+    ESP_LOGI(TAG, "I2C: %s", s_scan);
+}
+
 static void gps_task(void *arg)
 {
     (void)arg;
@@ -291,6 +313,8 @@ static void gps_task(void *arg)
     uint32_t last_ok_ms = 0;
     /* GPS se ne dira dok traje animacija paljenja: sabirnica je tada samo za zaslon */
     vTaskDelay(pdMS_TO_TICKS(5000));
+    bus_scan();
+    uart_try_start();   /* UART odmah: na nekim plocicama je GPS samo na UART-u */
     if (!buf) {
         snprintf(g_gps_diag, sizeof(g_gps_diag), "no memory");
         vTaskDelete(NULL);
@@ -331,10 +355,8 @@ static void gps_task(void *arg)
             s_valid_uart = 0;
         } else {
             fails++;
-            if (fails == 3) {
-                uart_try_start();
-            }
-            snprintf(g_gps_diag, sizeof(g_gps_diag), "I2C %s (x%d)", esp_err_to_name(err), fails);
+            snprintf(g_gps_diag, sizeof(g_gps_diag), "%s x%d; bus %s", err == ESP_ERR_NOT_FOUND ? "no 0x50" : esp_err_to_name(err),
+                     fails, s_scan);
             if (fails == 1 || fails % 20 == 0) {
                 ESP_LOGW(TAG, "GPS ne odgovara: %s", g_gps_diag);
             }
@@ -366,6 +388,7 @@ void gps_start(void)
         snprintf(g_gps_diag, sizeof(g_gps_diag), "no I2C bus");
         return;
     }
+    s_bus = bus;
     gps_reset_pulse();
     ESP_LOGI(TAG, "GPS reset pusten (TCA9554 P7)");
     /* LC76G drzi SCL (clock stretching) dok priprema podatke: zadani timeout

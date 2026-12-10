@@ -69,6 +69,27 @@ static bool send(uint32_t id, const uint8_t *d, int n)
     return twai_transmit(&m, pdMS_TO_TICKS(20)) == ESP_OK;
 }
 
+static bool send_raw(uint32_t id, const uint8_t *d, int n)
+{
+    twai_message_t m = { 0 };
+    m.identifier = id;
+    m.data_length_code = n;
+    memcpy(m.data, d, n);
+    return twai_transmit(&m, pdMS_TO_TICKS(20)) == ESP_OK;
+}
+
+static bool recv_id(uint32_t id, twai_message_t *out, uint32_t timeout_ms)
+{
+    const uint32_t end = now_ms() + timeout_ms;
+    while ((int32_t)(end - now_ms()) > 0) {
+        if (twai_receive(out, pdMS_TO_TICKS(5)) == ESP_OK && !out->extd && out->identifier == id) {
+            g_obd.frames++;
+            return true;
+        }
+    }
+    return false;
+}
+
 /* Ceka odgovor motora (0x7E8; ako motor sutira, prihvaca prvi 0x7E8-0x7EF). */
 static bool recv(twai_message_t *out, uint32_t timeout_ms)
 {
@@ -182,7 +203,9 @@ static void dtc_decode(const uint8_t *d, int n, uint8_t mode)
     }
 }
 
-static void read_dtcs(void)
+static void vag_scan(bool clear);
+
+static void read_dtcs(bool vag)
 {
     uint8_t b[128];
     g_obd.dtc_n = 0;
@@ -194,6 +217,12 @@ static void read_dtcs(void)
     if (n > 0) {
         dtc_decode(b, n, 0x07);
     }
+    if (vag) {
+        g_obd.dtc_busy = true;
+        vag_scan(false);
+        g_obd.vag_valid = true;
+    }
+    g_obd.dtc_busy = false;
     g_obd.dtc_read_ms = now_ms();
     g_obd.dtc_valid = true;
     ESP_LOGI(TAG, "Greske: %d", g_obd.dtc_n);
@@ -201,13 +230,158 @@ static void read_dtcs(void)
 
 static void clear_dtcs(void)
 {
+    g_obd.dtc_busy = true;
     flush_rx();
     const uint8_t req[2] = { 0x01, 0x04 };
     send(ID_FUNC, req, 2);
     twai_message_t m;
     recv(&m, 300);
     vTaskDelay(pdMS_TO_TICKS(300));
-    read_dtcs();
+    vag_scan(true);
+    read_dtcs(true);
+}
+
+
+/* ================= VAG TP2.0 + KWP2000: memorija gresaka svih modula =================
+ * Isto sto VCDS cita (ne samo OBD greske ispusnih plinova). Samo citanje; brisanje
+ * samo na zahtjev iz aplikacije. */
+
+typedef struct {
+    uint32_t tx, rx;      /* mi saljemo na tx, modul salje na rx */
+    uint8_t seq;          /* nas redni broj paketa */
+} tp_t;
+
+static const struct {
+    uint8_t addr;
+} VAG_MODS[] = {
+    { 0x01 }, { 0x02 }, { 0x03 }, { 0x08 }, { 0x09 }, { 0x15 }, { 0x16 }, { 0x17 }, { 0x19 },
+    { 0x25 }, { 0x42 }, { 0x44 }, { 0x46 }, { 0x52 }, { 0x53 }, { 0x55 }, { 0x56 }, { 0x5F }, { 0x62 }, { 0x77 },
+};
+
+static bool tp_open(uint8_t mod, tp_t *t)
+{
+    flush_rx();
+    const uint8_t req[7] = { mod, 0xC0, 0x00, 0x10, 0x00, 0x03, 0x01 };
+    if (!send_raw(0x200, req, 7)) {
+        return false;
+    }
+    twai_message_t m;
+    if (!recv_id(0x200 + mod, &m, 120) || m.data[1] != 0xD0) {
+        return false;
+    }
+    t->rx = m.data[2] | ((m.data[3] & 0x07) << 8);
+    t->tx = m.data[4] | ((m.data[5] & 0x07) << 8);
+    t->seq = 0;
+    const uint8_t par[6] = { 0xA0, 0x0F, 0x8A, 0xFF, 0x32, 0xFF };
+    if (!send_raw(t->tx, par, 6)) {
+        return false;
+    }
+    return recv_id(t->rx, &m, 200) && m.data[0] == 0xA1;
+}
+
+static void tp_close(tp_t *t)
+{
+    const uint8_t a8 = 0xA8;
+    send_raw(t->tx, &a8, 1);
+    twai_message_t m;
+    recv_id(t->rx, &m, 60);
+}
+
+/* Posalji KWP zahtjev (do 5 B) i primi odgovor (moze biti vise paketa). Vraca duljinu ili -1. */
+static int tp_kwp(tp_t *t, const uint8_t *req, int n, uint8_t *out, int cap)
+{
+    uint8_t f[8] = { (uint8_t)(0x10 | (t->seq & 0x0F)), 0x00, (uint8_t)n };
+    memcpy(&f[3], req, n);
+    if (!send_raw(t->tx, f, 3 + n)) {
+        return -1;
+    }
+    t->seq = (t->seq + 1) & 0x0F;
+    twai_message_t m;
+    int len = -1, got = 0;
+    uint32_t deadline = now_ms() + 1500;
+    while ((int32_t)(deadline - now_ms()) > 0) {
+        if (!recv_id(t->rx, &m, 100)) {
+            continue;
+        }
+        const uint8_t op = m.data[0] >> 4;
+        if (op == 0x0B || op == 0x09) {
+            continue;                       /* potvrda naseg paketa */
+        }
+        if (op == 0x0A) {
+            if (m.data[0] == 0xA8) {
+                return -1;                  /* modul zatvorio kanal */
+            }
+            continue;
+        }
+        if (op > 3) {
+            continue;
+        }
+        int i = 1;
+        if (len < 0) {                      /* prvi paket poruke: duljina */
+            len = ((m.data[1] & 0x7F) << 8) | m.data[2];
+            i = 3;
+            got = 0;
+        }
+        for (; i < m.data_length_code && got < len; i++) {
+            if (got < cap) {
+                out[got] = m.data[i];
+            }
+            got++;
+        }
+        if (op == 0 || op == 1) {           /* modul ceka potvrdu */
+            const uint8_t ack = (uint8_t)(0xB0 | (((m.data[0] & 0x0F) + 1) & 0x0F));
+            send_raw(t->tx, &ack, 1);
+        }
+        if (got >= len) {
+            /* "odgovor slijedi" (7F xx 78): cekaj pravi odgovor */
+            if (len >= 3 && out[0] == 0x7F && out[2] == 0x78) {
+                len = -1;
+                deadline = now_ms() + 3000;
+                continue;
+            }
+            return got > cap ? cap : got;
+        }
+    }
+    return -1;
+}
+
+static void vag_scan(bool clear)
+{
+    g_obd.vag_n = 0;
+    g_obd.vag_mods = 0;
+    for (size_t k = 0; k < sizeof(VAG_MODS) / sizeof(VAG_MODS[0]); k++) {
+        const uint8_t mod = VAG_MODS[k].addr;
+        tp_t t;
+        if (!tp_open(mod, &t)) {
+            continue;
+        }
+        g_obd.vag_mods++;
+        uint8_t r[96];
+        static const uint8_t sess[2] = { 0x10, 0x89 };
+        tp_kwp(&t, sess, 2, r, sizeof(r));
+        if (clear) {
+            static const uint8_t clr[3] = { 0x14, 0xFF, 0x00 };
+            tp_kwp(&t, clr, 3, r, sizeof(r));
+            vTaskDelay(pdMS_TO_TICKS(100));
+        }
+        static const uint8_t rd[4] = { 0x18, 0x02, 0xFF, 0x00 };
+        const int n = tp_kwp(&t, rd, 4, r, sizeof(r));
+        if (n >= 2 && r[0] == 0x58) {
+            for (int i = 2; i + 2 < n && g_obd.vag_n < OBD_MAX_VAG; i += 3) {
+                const uint16_t code = (r[i] << 8) | r[i + 1];
+                if (code == 0xFFFF || code == 0) {
+                    continue;
+                }
+                obd_vag_t *v = &g_obd.vag[g_obd.vag_n++];
+                v->mod = mod;
+                v->code = code;
+                v->status = r[i + 2];
+            }
+        }
+        tp_close(&t);
+        ESP_LOGI(TAG, "Modul %02X: %d B odgovora", mod, n);
+    }
+    ESP_LOGI(TAG, "VAG: %d modula, %d gresaka", g_obd.vag_mods, g_obd.vag_n);
 }
 
 /* Brzina u prijenosu: km/h na 1000 o/min (TT 8J 3.2, priblizno) */
@@ -304,7 +478,7 @@ static void obd_task(void *arg)
                 have_map = true;
                 ESP_LOGI(TAG, "PID 01-20 %08lx 21-40 %08lx 41-60 %08lx, ulje %s", (unsigned long)s_supported[0],
                          (unsigned long)s_supported[1], (unsigned long)s_supported[2], s_oil_pid ? "da" : "iz vode");
-                read_dtcs();
+                read_dtcs(false);   /* kod spajanja samo brzo OBD citanje */
             } else {
                 snprintf(g_obd.status, sizeof(g_obd.status), "no answer (ignition on?)");
             }
@@ -318,7 +492,7 @@ static void obd_task(void *arg)
         }
         if (s_dtc_read_req) {
             s_dtc_read_req = false;
-            read_dtcs();
+            read_dtcs(true);
         }
 
         uint8_t v[4];
@@ -368,12 +542,8 @@ void obd_start(void)
     g.rx_queue_len = 32;
     g.tx_queue_len = 4;
     const twai_timing_config_t t = TWAI_TIMING_CONFIG_500KBITS();
-    /* samo odgovori dijagnostike 0x7E8-0x7EF */
-    const twai_filter_config_t f = {
-        .acceptance_code = (0x7E8u << 21),
-        .acceptance_mask = ~(0x7F8u << 21),
-        .single_filter = true,
-    };
+    /* sve poruke: OBD (0x7E8..) i VAG TP2.0 (0x2xx / 0x3xx); dijagnosticki CAN je ionako tih */
+    const twai_filter_config_t f = TWAI_FILTER_CONFIG_ACCEPT_ALL();
     if (twai_driver_install(&g, &t, &f) != ESP_OK || twai_start() != ESP_OK) {
         snprintf(g_obd.status, sizeof(g_obd.status), "CAN driver failed");
         ESP_LOGE(TAG, "CAN se ne moze pokrenuti");
@@ -389,10 +559,12 @@ void obd_start(void)
 
 void obd_dtc_read(void)
 {
+    g_obd.dtc_busy = true;
     s_dtc_read_req = true;
 }
 
 void obd_dtc_clear(void)
 {
+    g_obd.dtc_busy = true;
     s_dtc_clear_req = true;
 }
