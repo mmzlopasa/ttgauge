@@ -45,6 +45,7 @@ static parser_t s_pi, s_pu;
 static uint32_t s_valid;   /* broj ispravnih NMEA recenica */
 static uint32_t s_valid_uart;
 static bool s_uart_ok;
+static uint32_t s_uart_bytes;   /* koliko je bajtova stiglo na UART (dijagnostika) */
 
 /* ---------- Tocno vrijeme sa satelita ---------- */
 
@@ -196,20 +197,25 @@ static void feed(parser_t *p, const uint8_t *d, size_t len)
 
 static i2c_master_bus_handle_t s_bus;
 
+static const char *s_step = "-";   /* koji korak protokola je zadnji pao */
+
 static esp_err_t read_chunk(uint8_t *buf, uint32_t *out_len)
 {
     *out_len = 0;
+    s_step = "probe";
     /* probe ne zaglavi na NACK-u: ako modul ne odgovara, ne saljemo upit */
     if (i2c_master_probe(s_bus, ADDR_W, 50) != ESP_OK) {
         return ESP_ERR_NOT_FOUND;
     }
     static const uint8_t q_len[] = {0x08, 0x00, 0x51, 0xAA, 0x04, 0x00, 0x00, 0x00};
     uint8_t lenb[4] = {0};
+    s_step = "cmd";
     esp_err_t e = i2c_master_transmit(s_w, q_len, sizeof(q_len), 300);
     if (e != ESP_OK) {
         return e;
     }
     vTaskDelay(pdMS_TO_TICKS(100));
+    s_step = "len";
     e = i2c_master_receive(s_r, lenb, 4, 300);
     if (e != ESP_OK) {
         return e;
@@ -228,11 +234,13 @@ static esp_err_t read_chunk(uint8_t *buf, uint32_t *out_len)
     uint8_t q_data[8] = {0x00, 0x20, 0x51, 0xAA};
     memcpy(q_data + 4, &len, 4);
     vTaskDelay(pdMS_TO_TICKS(100));
+    s_step = "req";
     e = i2c_master_transmit(s_w, q_data, sizeof(q_data), 300);
     if (e != ESP_OK) {
         return e;
     }
     vTaskDelay(pdMS_TO_TICKS(100));
+    s_step = "data";
     e = i2c_master_receive(s_r, buf, len, 400);  /* 256 B na 100 kHz = ~25 ms */
     if (e == ESP_OK) {
         *out_len = len;
@@ -285,12 +293,13 @@ static void uart_poll(uint8_t *buf)
             break;
         }
         const uint32_t before = s_valid;
+        s_uart_bytes += (uint32_t)n;
         feed(&s_pu, buf, (size_t)n);
         s_valid_uart += s_valid - before;
     }
 }
 
-static char s_scan[40];
+static char s_scan[64];
 
 /* Tko je na I2C sabirnici (za dijagnostiku u aplikaciji) */
 static void bus_scan(void)
@@ -298,8 +307,8 @@ static void bus_scan(void)
     int n = 0;
     s_scan[0] = 0;
     for (uint8_t a = 0x08; a < 0x78; a++) {
-        if (i2c_master_probe(s_bus, a, 20) == ESP_OK && n < (int)sizeof(s_scan) - 4) {
-            n += snprintf(s_scan + n, sizeof(s_scan) - n, "%02x ", a);
+        if (i2c_master_probe(s_bus, a, 50) == ESP_OK && n < (int)sizeof(s_scan) - 3) {
+            n += snprintf(s_scan + n, sizeof(s_scan) - n, "%02x", a);
         }
     }
     ESP_LOGI(TAG, "I2C: %s", s_scan);
@@ -355,8 +364,13 @@ static void gps_task(void *arg)
             s_valid_uart = 0;
         } else {
             fails++;
-            snprintf(g_gps_diag, sizeof(g_gps_diag), "%s x%d; bus %s", err == ESP_ERR_NOT_FOUND ? "no 0x50" : esp_err_to_name(err),
-                     fails, s_scan);
+            const char *en = err == ESP_ERR_INVALID_STATE ? "NACK" : err == ESP_ERR_TIMEOUT ? "TIMEOUT"
+                             : err == ESP_ERR_NOT_FOUND ? "absent" : esp_err_to_name(err);
+            snprintf(g_gps_diag, sizeof(g_gps_diag), "%s@%s x%d u%lu|%s", en, s_step, fails,
+                     (unsigned long)s_uart_bytes, s_scan);
+            if (fails % 10 == 0) {
+                i2c_master_bus_reset(s_bus);   /* ako je modul ostavio sabirnicu u losem stanju */
+            }
             if (fails == 1 || fails % 20 == 0) {
                 ESP_LOGW(TAG, "GPS ne odgovara: %s", g_gps_diag);
             }
