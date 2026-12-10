@@ -265,7 +265,41 @@ val PAGE_LABELS_HR = listOf(
 
 data class Dtc(val code: String, val pending: Boolean)
 
-data class DtcState(val connected: Boolean, val valid: Boolean, val ageS: Int, val list: List<Dtc>) {
+/** VAG greska iz modula (kao u VCDS-u). */
+data class VagDtc(val module: Int, val code: Int, val status: Int) {
+    val moduleName: String get() = vagModuleName(module)
+    /** VAG 16384-17383 su OBD P0xxx kodovi. */
+    val pCode: String? get() = if (code in 16384..17383) "P%04d".format(code - 16384) else null
+}
+
+fun vagModuleName(a: Int): String = when (a) {
+    0x01 -> "01 Engine"
+    0x02 -> "02 Transmission"
+    0x03 -> "03 ABS / ESP"
+    0x08 -> "08 Climate"
+    0x09 -> "09 Central electrics"
+    0x15 -> "15 Airbag"
+    0x16 -> "16 Steering wheel"
+    0x17 -> "17 Instruments"
+    0x19 -> "19 CAN gateway"
+    0x25 -> "25 Immobilizer"
+    0x42 -> "42 Driver door"
+    0x44 -> "44 Power steering"
+    0x46 -> "46 Comfort system"
+    0x52 -> "52 Passenger door"
+    0x53 -> "53 Parking brake"
+    0x55 -> "55 Headlight range"
+    0x56 -> "56 Radio"
+    0x5F -> "5F Navigation (RNS-E)"
+    0x62 -> "62 Rear spoiler"
+    0x77 -> "77 Phone"
+    else -> "%02X Module".format(a)
+}
+
+data class DtcState(
+    val connected: Boolean, val valid: Boolean, val ageS: Int, val list: List<Dtc>,
+    val busy: Boolean = false, val modules: Int = -1, val vag: List<VagDtc> = emptyList(),
+) {
     companion object {
         fun parse(txt: String): DtcState? = runCatching {
             val o = org.json.JSONObject(txt)
@@ -274,7 +308,12 @@ data class DtcState(val connected: Boolean, val valid: Boolean, val ageS: Int, v
                 val e = a!!.getJSONObject(i)
                 Dtc(e.optString("c"), e.optInt("p") == 1)
             }
-            DtcState(o.optBoolean("ok"), o.optBoolean("valid"), o.optInt("age", -1), l)
+            val v = o.optJSONArray("v")
+            val vl = (0 until (v?.length() ?: 0)).map { i ->
+                val e = v!!.getJSONArray(i)
+                VagDtc(e.getInt(0), e.getInt(1), e.getInt(2))
+            }
+            DtcState(o.optBoolean("ok"), o.optBoolean("valid"), o.optInt("age", -1), l, o.optBoolean("busy"), o.optInt("mods", -1), vl)
         }.getOrNull()
     }
 }

@@ -105,22 +105,13 @@ fun CarTab(vm: MainViewModel) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Demo drive", color = TextC)
-                    Text("Simulated data until the gauge is wired to CAN", color = Sub, fontSize = 12.sp)
+                    Text("Simulated data when the car is not connected (real data always wins)", color = Sub, fontSize = 12.sp)
                 }
                 Switch(
                     checked = cfg?.demo ?: true, onCheckedChange = { vm.setDemo(it) },
                     colors = SwitchDefaults.colors(checkedTrackColor = Blue),
                 )
             }
-        }
-        Spacer(Modifier.height(14.dp))
-        Card {
-            SectionTitle("Fault codes (DTC)")
-            Text(
-                "Read and clear engine fault codes over CAN, here and on the Android Auto screen. " +
-                    "Turns on once the CAN module is wired.",
-                color = Sub, fontSize = 13.sp,
-            )
         }
     }
 }
@@ -291,6 +282,94 @@ private fun ObdCard(vm: MainViewModel) {
         SectionTitle("Fault codes")
         val d = dtc
         when {
+            d == null -> Text("Tap Read to get fault codes from all modules (like VCDS).", color = Sub, fontSize = 13.sp)
+            !d.valid && d.modules < 0 -> Text("Not read yet - the car is not connected.", color = Sub, fontSize = 13.sp)
+            else -> {
+                if (d.modules >= 0) {
+                    Text("${d.modules} modules answered", color = Sub, fontSize = 12.sp)
+                }
+                if (d.vag.isEmpty() && d.list.isEmpty()) {
+                    Text("No fault codes", color = Color(0xFF2FD66B), fontSize = 15.sp)
+                }
+                d.vag.groupBy { it.module }.forEach { (_, items) ->
+                    Spacer(Modifier.height(6.dp))
+                    Text(items.first().moduleName, color = BlueLight, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    items.forEach { c ->
+                        Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("%05d".format(c.code), color = Red, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(70.dp))
+                            Column(Modifier.weight(1f)) {
+                                val p = c.pCode
+                                Text(
+                                    if (p != null) "$p  ${dtcHint(p).ifEmpty { "" }}".trim() else "See VCDS / workshop manual",
+                                    color = TextC, fontSize = 13.sp,
+                                )
+                                Text("status %02X".format(c.status), color = Sub, fontSize = 11.sp)
+                            }
+                        }
+                    }
+                }
+                if (d.list.isNotEmpty()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text("OBD (emissions)", color = BlueLight, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    d.list.forEach { c ->
+                        Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(c.code, color = if (c.pending) Color(0xFFFFB020) else Red, fontSize = 16.sp, fontWeight = FontWeight.Bold,
+                                modifier = Modifier.width(70.dp))
+                            Text(dtcHint(c.code).ifEmpty { "See workshop manual" } + if (c.pending) " (pending)" else "",
+                                color = TextC, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Button(
+                onClick = { vm.setLapStartHere() }, enabled = fix,
+                colors = ButtonDefaults.buttonColors(containerColor = Blue), modifier = Modifier.weight(1f),
+            ) { Text("Set start/finish here") }
+            OutlinedButton(onClick = { vm.resetLaps() }, modifier = Modifier.weight(0.6f)) { Text("Reset") }
+        }
+        if (st.laps.isNotEmpty()) {
+            Spacer(Modifier.height(10.dp))
+            st.laps.forEachIndexed { i, t ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+                    Text("Lap ${st.laps.size - i}", color = Sub, modifier = Modifier.weight(1f))
+                    Text(fmtLap(t), color = if (t == st.best) Color(0xFF3CFF6E) else TextC, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+    }
+}
+
+
+@Composable
+private fun ObdCard(vm: MainViewModel) {
+    val info by vm.info.collectAsState()
+    val dtc by vm.dtc.collectAsState()
+    var confirm by remember { mutableStateOf(false) }
+    Card {
+        SectionTitle("Car connection (OBD)")
+        val on = info?.obdOn == true
+        Text(
+            if (on) "Connected - live data from the car" else "Not connected",
+            color = if (on) Color(0xFF2FD66B) else Sub, fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
+        )
+        info?.obdStatus?.takeIf { it.isNotBlank() }?.let { Text("Status: $it", color = Sub, fontSize = 12.sp) }
+        if (on && info?.oilFromCoolant == true) {
+            Text("This car does not send oil temperature over OBD, coolant temperature is used instead.", color = Sub, fontSize = 12.sp)
+        }
+        if (!on) {
+            Text(
+                "Turn the ignition on. Wiring: module TX to GPIO16, RX to GPIO17, 3.3V, GND; CANH to OBD pin 6, " +
+                    "CANL to pin 14. Remove the 120R jumper on the module.",
+                color = Sub, fontSize = 12.sp,
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+        SectionTitle("Fault codes")
+        val d = dtc
+        when {
             d == null -> Text("Tap Read to get fault codes from the engine.", color = Sub, fontSize = 13.sp)
             !d.valid -> Text("Not read yet - the car is not connected.", color = Sub, fontSize = 13.sp)
             d.list.isEmpty() -> Text("No fault codes", color = Color(0xFF2FD66B), fontSize = 15.sp)
@@ -310,7 +389,7 @@ private fun ObdCard(vm: MainViewModel) {
             Button(onClick = { vm.readDtc() }, colors = ButtonDefaults.buttonColors(containerColor = Blue), modifier = Modifier.weight(1f)) {
                 Text("Read")
             }
-            OutlinedButton(onClick = { confirm = true }, enabled = d?.list?.isNotEmpty() == true, modifier = Modifier.weight(1f)) {
+            OutlinedButton(onClick = { confirm = true }, enabled = d != null && (d.list.isNotEmpty() || d.vag.isNotEmpty()), modifier = Modifier.weight(1f)) {
                 Text("Clear", color = TextC)
             }
         }
@@ -319,7 +398,7 @@ private fun ObdCard(vm: MainViewModel) {
         AlertDialog(
             onDismissRequest = { confirm = false },
             title = { Text("Clear fault codes?") },
-            text = { Text("This clears stored codes and the check engine light in the engine ECU. Do it only with the engine off and ignition on.") },
+            text = { Text("This clears stored fault codes in all modules (like VCDS \"Clear all\") and the check engine light. Do it with the engine off and ignition on.") },
             confirmButton = { TextButton(onClick = { confirm = false; vm.clearDtc() }) { Text("Clear") } },
             dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } },
         )

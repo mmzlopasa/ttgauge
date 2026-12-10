@@ -332,21 +332,32 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     val dtc = MutableStateFlow<DtcState?>(null)
 
+    /** Ceka da zaslon procita sve module (VAG skeniranje traje 5-15 s). */
+    private suspend fun waitDtc(title: String): DtcState? {
+        var last: DtcState? = null
+        for (i in 0 until 40) {
+            delay(700)
+            last = ble.readString(GaugeBle.DTC)?.let { DtcState.parse(it) } ?: last
+            if (last != null && !last.busy && i > 1) break
+            job.value = WorkState("Fault codes", "$title (${(i + 1) * 7 / 10} s)...", null)
+        }
+        return last
+    }
+
     fun readDtc() = viewModelScope.launch {
-        job.value = WorkState("Fault codes", "Reading from the car...", null)
+        job.value = WorkState("Fault codes", "Reading all modules...", null)
         ble.command("dtc:read")
-        delay(2500)
-        dtc.value = ble.readString(GaugeBle.DTC)?.let { DtcState.parse(it) }
+        dtc.value = waitDtc("Reading engine, gearbox, ABS, airbag and other modules")
         job.value = if (dtc.value == null) WorkState("Fault codes", "The gauge did not answer", error = true) else null
     }
 
     fun clearDtc() = viewModelScope.launch {
         job.value = WorkState("Fault codes", "Clearing fault codes...", null)
         ble.command("dtc:clear")
-        delay(3500)
-        dtc.value = ble.readString(GaugeBle.DTC)?.let { DtcState.parse(it) }
+        dtc.value = waitDtc("Clearing and reading again")
         job.value = WorkState("Fault codes", "Done. Codes that come back are still active.", done = true)
     }
+
     fun showPage(id: Int) = viewModelScope.launch { ble.command("page:$id") }
     fun resetBest() = viewModelScope.launch { ble.command("best:reset") }
     fun reboot() = viewModelScope.launch { ble.command("reboot") }
